@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.Locale;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -29,24 +30,22 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 
 /** Client settings only: no plugin engine, reflection, downloaded code or hooks. */
 public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity {
+    private static final String AUTHOR_CHANNEL = "limeplug";
     private final ConfigItem[] switches = {
             NekoConfig.regramMonoColor, NekoConfig.regramMonoGradient, NekoConfig.regramMonoAvatars,
             NekoConfig.regramMonoStories, NekoConfig.regramMonoNames, NekoConfig.regramMonoDialogs,
             NekoConfig.regramMonoProfiles, NekoConfig.regramAllLeft,
             NekoConfig.regramAllLeftPrivate, NekoConfig.regramAllLeftStatus,
-            NekoConfig.regramMentionAvatars, NekoConfig.regramMentionChats, NekoConfig.regramMentionBots,
-            NekoConfig.regramPlayerColor };
+            NekoConfig.regramMentionAvatars, NekoConfig.regramMentionChats, NekoConfig.regramMentionBots };
     private final int[] titles = {
             R.string.RegramMonoColor, R.string.RegramMonoGradient, R.string.RegramMonoAvatars,
             R.string.RegramMonoStories, R.string.RegramMonoNames, R.string.RegramMonoDialogs,
             R.string.RegramMonoProfiles, R.string.RegramAllLeft,
             R.string.RegramAllLeftPrivate, R.string.RegramAllLeftStatus,
-            R.string.RegramMentionAvatars, R.string.RegramMentionChats, R.string.RegramMentionBots,
-            R.string.RegramPlayerColor };
+            R.string.RegramMentionAvatars, R.string.RegramMentionChats, R.string.RegramMentionBots };
     private final int[] switchRows = new int[switches.length];
     private int monoHeader, sourceRow, customRow, monoInfo, leftHeader, leftInfo;
     private int mentionHeader, mentionPositionRow, mentionSizeRow, mentionInfo;
-    private int playerHeader, playerPresetRow, playerHexRow, playerInfo;
     private int chipFoldersRow;
 
     @Override protected void updateRows() {
@@ -67,11 +66,6 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
         mentionSizeRow = addRow(NekoConfig.regramMentionSize.key);
         for (int i = 11; i < 13; i++) switchRows[i] = addRow(switches[i].key);
         mentionInfo = addRow("mentionInfo");
-        playerHeader = addRow("playerHeader");
-        switchRows[13] = addRow(switches[13].key);
-        playerPresetRow = addRow(NekoConfig.regramPlayerColorPreset.key);
-        playerHexRow = addRow(NekoConfig.regramPlayerColorHex.key);
-        playerInfo = addRow("playerInfo");
     }
     @Override protected String getActionBarTitle() { return getString(R.string.OEAppearanceNativeVisual); }
     @Override public int getSearchGuid() { return 21020; }
@@ -96,9 +90,6 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
     }
     private String[] mentionSizes() {
         return new String[] {getString(R.string.RegramMentionSmall), getString(R.string.RegramMentionMedium), getString(R.string.RegramMentionLarge)};
-    }
-    private String[] playerPresets() {
-        return getParentActivity().getResources().getStringArray(R.array.RegramPlayerColorPresets);
     }
     private String hex(int color) { return String.format(Locale.US, "#%06X", color & 0xffffff); }
 
@@ -126,29 +117,6 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
         }
         if (position == chipFoldersRow) {
             presentFragment(new ChipFoldersActivity());
-        } else if (position == playerPresetRow) {
-            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                    .setTitle(getString(R.string.RegramPlayerPreset))
-                    .setItems(playerPresets(), (dialog, which) -> {
-                        NekoConfig.regramPlayerColorPreset.setConfigInt(which);
-                        applyVisualSettings();
-                    }).create());
-        } else if (position == playerHexRow) {
-            android.widget.EditText input = new android.widget.EditText(getParentActivity());
-            input.setSingleLine(true);
-            input.setText(NekoConfig.regramPlayerColorHex.String());
-            showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                    .setTitle(getString(R.string.RegramPlayerHex)).setView(input)
-                    .setPositiveButton(getString(R.string.Save), (dialog, which) -> {
-                        Integer color = app.regram.player.PlayerColorOverride.parseHex(input.getText().toString());
-                        if (color == null) {
-                            android.widget.Toast.makeText(getParentActivity(), getString(R.string.RegramPlayerInvalidHex), android.widget.Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        NekoConfig.regramPlayerColorHex.setConfigString(hex(color));
-                        NekoConfig.regramPlayerColorPreset.setConfigInt(0);
-                        applyVisualSettings();
-                    }).setNegativeButton(getString(R.string.Cancel), null).create());
         } else if (position == mentionPositionRow || position == mentionSizeRow) {
             boolean location = position == mentionPositionRow;
             showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
@@ -185,6 +153,12 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
             showDialog(picker);
         }
     }
+    private CharSequence authorInfo(int stringId) {
+        String handle = "@" + AUTHOR_CHANNEL;
+        return AndroidUtilities.replaceCharSequence(handle, getString(stringId),
+                AndroidUtilities.makeClickable(handle, () -> getMessagesController().openByUserName(AUTHOR_CHANNEL, this, 1)));
+    }
+
     private final class ListAdapter extends BaseListAdapter {
         ListAdapter(Context context) { super(context); }
         @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position, boolean partial) {
@@ -194,7 +168,7 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
                             getString(R.string.RegramChipFolders), getString(R.string.RegramChipFoldersInfo), R.drawable.msg_theme, true);
                     break;
                 case TYPE_HEADER:
-                    ((HeaderCell) holder.itemView).setText(position == monoHeader ? "MonoColor UI" : position == leftHeader ? "AllLeft" : position == mentionHeader ? "MentionAvatars" : "Player Color");
+                    ((HeaderCell) holder.itemView).setText(position == monoHeader ? "MonoColor UI" : position == leftHeader ? "AllLeft" : "MentionAvatars");
                     break;
                 case TYPE_CHECK:
                     for (int i = 0; i < switches.length; i++) if (position == switchRows[i]) {
@@ -203,14 +177,6 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
                     }
                     break;
                 case TYPE_SETTINGS:
-                    if (position == playerPresetRow || position == playerHexRow) {
-                        int index = NekoConfig.regramPlayerColorPreset.Int();
-                        if (index < 0 || index >= playerPresets().length) index = 0;
-                        ((TextSettingsCell) holder.itemView).setTextAndValue(
-                                getString(position == playerPresetRow ? R.string.RegramPlayerPreset : R.string.RegramPlayerHex),
-                                position == playerPresetRow ? playerPresets()[index] : NekoConfig.regramPlayerColorHex.String(), true);
-                        break;
-                    }
                     if (position == mentionPositionRow || position == mentionSizeRow) {
                         boolean location = position == mentionPositionRow;
                         ((TextSettingsCell) holder.itemView).setTextAndValue(
@@ -226,16 +192,17 @@ public final class NativeVisualSettingsActivity extends BaseNekoSettingsActivity
                     break;
                 case TYPE_INFO_PRIVACY:
                     TextInfoPrivacyCell info = (TextInfoPrivacyCell) holder.itemView;
-                    info.setText(getString(position == monoInfo ? R.string.RegramMonoInfo : position == leftInfo ? R.string.RegramAllLeftInfo : position == mentionInfo ? R.string.RegramMentionInfo : R.string.RegramPlayerInfo));
+                    info.setText(authorInfo(position == monoInfo ? R.string.RegramMonoInfo
+                            : position == leftInfo ? R.string.RegramAllLeftInfo : R.string.RegramMentionInfo));
                     info.setBackground(Theme.getThemedDrawable(mContext, R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow));
                     break;
             }
         }
         @Override public int getItemViewType(int position) {
             if (position == chipFoldersRow) return TYPE_DETAIL_SETTINGS;
-            if (position == monoHeader || position == leftHeader || position == mentionHeader || position == playerHeader) return TYPE_HEADER;
-            if (position == sourceRow || position == customRow || position == mentionPositionRow || position == mentionSizeRow || position == playerPresetRow || position == playerHexRow) return TYPE_SETTINGS;
-            if (position == monoInfo || position == leftInfo || position == mentionInfo || position == playerInfo) return TYPE_INFO_PRIVACY;
+            if (position == monoHeader || position == leftHeader || position == mentionHeader) return TYPE_HEADER;
+            if (position == sourceRow || position == customRow || position == mentionPositionRow || position == mentionSizeRow) return TYPE_SETTINGS;
+            if (position == monoInfo || position == leftInfo || position == mentionInfo) return TYPE_INFO_PRIVACY;
             return TYPE_CHECK;
         }
     }

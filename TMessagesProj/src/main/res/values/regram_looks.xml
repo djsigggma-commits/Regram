@@ -1,0 +1,14 @@
+<resources>
+    <string name="RegramLooks">Appearance profiles</string>
+    <string name="RegramLookShare">Share current style</string>
+    <string name="RegramLookImport">Paste style code</string>
+    <string name="RegramLookUndo">Restore previous style</string>
+    <string name="RegramLookHelp">Profiles include quick theme adjustments, MonoColor UI, AllLeft and MentionAvatars. A shared code contains only these settings, not the profile name, theme file or account details.</string>
+    <string name="RegramLookSlots">Tap an empty slot to save your current style. Tap a saved profile to preview it, or hold to share, replace or delete it.</string>
+    <string name="RegramLookMatch">Matches current style</string>
+    <string name="RegramLookPreview">Preview</string>
+    <string name="RegramLookReplace">Replace with current style</string>
+    <string name="RegramLookInvalid">Paste a complete regram-style:1: code.</string>
+    <string name="RegramLookChanges">Settings to change</string>
+    <string name="RegramLookApplied">Style applied</string>
+</resources>

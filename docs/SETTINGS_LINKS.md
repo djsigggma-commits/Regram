@@ -1,29 +1,37 @@
 # Ссылки настроек re:gram
 
-Канонический префикс категорий re:gram изменён с `exteraless` на **`regramoff`**.
-Например, ссылка на строку плагинов главного экрана:
+Для настроек, которые раньше копировались через `nasettings`, используется адрес
+`https://t.me/regramoff/settings?screen=<экран>&r=<строка>`. `screen` нужен, потому
+что одна и та же строка может встречаться на разных экранах. Например:
 
-`https://t.me/regramoff/settings?r=plugins`
+- [Папки-чипсы во встроенном оформлении](https://t.me/regramoff/settings?screen=regram_native_visual&r=chipFolders)
+- [Включение папок-чипсов](https://t.me/regramoff/settings?screen=regram_chip_folders&r=native_style_chips)
+- [Шрифт приложения](https://t.me/regramoff/settings?screen=regram_fonts&r=regramApplicationFont)
+- [Обход блокировок](https://t.me/regramoff/settings?screen=regram_tgws&r=tgWsEnabled)
+- [Системные эмодзи](https://t.me/regramoff/settings?screen=emoji&r=useSystemEmoji)
+- [Переводчик](https://t.me/regramoff/settings?screen=translator&r=translationProvider)
 
-`SettingsHelper.linkPathFor()` используется всеми существующими copy/share
-точками BaseNekoSettingsActivity, BaseNekoXSettingsActivity и native Navigation.
-Параметры `r`/`v`, row IDs и внутренние ключи категорий (`exteraless_*`) не меняются.
-Это URL branding, а не миграция пользовательских preferences.
+Зажмите доступную для копирования строку и выберите «Копировать ссылку».
+Ссылки на настройки прокрутят экран до строки, но не нажмут её. Для поддерживаемых
+параметров переводчика импорт значения `v` требует отдельного подтверждения.
+Для скрытого экрана код-пароля по-прежнему требуется локальный ключ устройства.
 
-Обработка входящих ссылок принимает и новый `regramoff`, и старый `exteraless`
-для прежнего ограниченного набора известных экранов. Неизвестные экраны,
-похожие username и просто `t.me/regramoff` не перехватываются как настройки.
-Совместимость `nasettings` и его существующий fallback для прочих настроек
-сохранены; произвольные ссылки Telegram не переписываются.
+## Совместимость
 
-Регрессии: `tests/test_settings_link_branding.py` исполняет реальные pure
-path-methods SettingsHelper в отдельном Java harness, проверяя генерацию путей,
-старые aliases, plugins example и отклонение неизвестных путей. Отдельно проверены
-точки копирования и входящий router. Это не тест Android открытия URL.
+- Уже существующие адреса re:gram не меняются: [главный экран](https://t.me/regramoff/settings),
+  [плагины](https://t.me/regramoff/settings?r=plugins), [функционал re:gram](https://t.me/regramoff/features),
+  [анимация переходов](https://t.me/regramoff/navigation?r=transitionAnimation) и
+  [меню вкладки «Плагины»](https://t.me/regramoff/navigation?r=pluginsTabMenu).
+- Прежние `nasettings/<экран>`, `tg:neko`, `exteraless/<категория>` и параметры
+  `row`/`value` принимаются для совместимости. При обработке старой ссылки
+  `nasettings/regram_native_visual?r=chipFolders` открывается тот же экран, что и у новой.
+- `https://t.me/exteraSettings?s=transitionAnimation` открывает настройку переходов.
+  При наличии `p` этот адрес остаётся ссылкой на плагин.
+- `t.me/regramoff` без категории, адреса с похожими именами и неизвестные пути
+  не считаются ссылками настроек. Список экранов закрытый, имя класса не берётся из URL.
 
-Проверки: **420 passed, 31 skipped, 27 subtests passed**;
-debug/release Java/Kotlin и release resources: **BUILD SUCCESSFUL in 1m**.
-
-Новый APK пока не собирался; изменение находится в исходниках вместе с новым
-общим разделом «Функционал re:gram». Последний APK 1.3.2 старый префикс ещё содержит.
-Логи: `/tmp/regram-settings-link-tests.log`, `/tmp/regram-settings-link-compile.log`.
+`SettingsHelper.settingsLink()` формирует ссылку с кодированием параметров через
+`Uri.Builder`, `linkPathFor()` выбирает путь, `processDeepLink()` обрабатывает
+входящие ссылки. Внутренние ключи настроек не меняются. Тесты:
+`tests/test_settings_link_branding.py`, `tests/test_native_settings_links.py`,
+`tests/test_transition_animation.py`, `tests/test_regram_features_hub.py`.

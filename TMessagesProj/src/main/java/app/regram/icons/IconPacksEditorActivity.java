@@ -94,6 +94,7 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
     private static final ArrayList<IconEntry> cachedIcons = new ArrayList<>();
     private static volatile boolean iconsLoaded;
     private static volatile boolean loading;
+    private static java.lang.ref.WeakReference<IconPacksEditorActivity> loadingTarget;
 
     private final String packId;
     private IconPack pack;
@@ -119,6 +120,18 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
         pack = IconPackStorage.findPackById(packId);
         loadIconsAsync();
         return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        if (searchRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(searchRunnable);
+            searchRunnable = null;
+        }
+        if (loadingTarget != null && loadingTarget.get() == this) {
+            loadingTarget = null;
+        }
+        super.onFragmentDestroy();
     }
 
     @Override
@@ -166,6 +179,10 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
                     AndroidUtilities.cancelRunOnUIThread(searchRunnable);
                 }
                 searchRunnable = () -> {
+                    searchRunnable = null;
+                    if (isFinished) {
+                        return;
+                    }
                     query = editText.getText().toString();
                     updateList();
                 };
@@ -176,16 +193,16 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
 
         otherItem = menu.addItem(MENU_OTHER, R.drawable.ic_ab_other);
         filterItems[FILTER_ALL] = otherItem.addSubItem(MENU_FILTER_BASE + FILTER_ALL, R.drawable.msg_select,
-                localized("IconPickerAllIcons", "All icons"), true);
+                getString(R.string.IconPickerAllIcons), true);
         filterItems[FILTER_REPLACED] = otherItem.addSubItem(MENU_FILTER_BASE + FILTER_REPLACED, R.drawable.msg_select,
-                localized("IconPickerReplacedIcons", "Replaced icons"), true);
+                getString(R.string.IconPickerReplacedIcons), true);
         filterItems[FILTER_NOT_REPLACED] = otherItem.addSubItem(MENU_FILTER_BASE + FILTER_NOT_REPLACED, R.drawable.msg_select,
-                localized("IconPickerNotReplacedIcons", "Not replaced icons"), true);
+                getString(R.string.IconPickerNotReplacedIcons), true);
         updateFilterChecks();
         otherItem.addSubItem(MENU_EDIT_INFO, R.drawable.msg_edit, getString(R.string.Edit));
         if (IconPacksConfig.isEditing()) {
             ActionBarMenuSubItem saveItem = otherItem.addSubItem(MENU_SAVE_AND_EXIT, R.drawable.ic_ab_done,
-                    localized("IconPickerSaveAndExit", "Save and exit"));
+                    getString(R.string.IconPickerSaveAndExit));
             // exteraGram красит пункт в key_featuredStickers_addButtonPressed
             // (IconPacksEditorActivity.java:196); в форке у ActionBarMenuSubItem нет setColors(int,int)
             int accent = getThemedColor(Theme.key_featuredStickers_addButtonPressed);
@@ -256,7 +273,11 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
      * Список статический, поэтому повторный вход на экран мгновенный.
      */
     private void loadIconsAsync() {
-        if (loading || (iconsLoaded && !cachedIcons.isEmpty())) {
+        if (iconsLoaded && !cachedIcons.isEmpty()) {
+            return;
+        }
+        loadingTarget = new java.lang.ref.WeakReference<>(this);
+        if (loading) {
             return;
         }
         loading = true;
@@ -275,7 +296,11 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
                 cachedIcons.addAll(collected);
                 iconsLoaded = !collected.isEmpty();
                 loading = false;
-                updateList();
+                IconPacksEditorActivity target = loadingTarget == null ? null : loadingTarget.get();
+                loadingTarget = null;
+                if (target != null && !target.isFinished) {
+                    target.updateList();
+                }
             });
         });
     }
@@ -498,21 +523,6 @@ public class IconPacksEditorActivity extends BaseNekoSettingsActivity {
             return resources.getDrawable(resId);
         } catch (Throwable t) {
             return null;
-        }
-    }
-
-    /**
-     * Строка по имени ресурса: строки подсистемы иконок заводит координатор, и пока их нет,
-     * экран не должен ломать сборку. Как только ключ появится в {@code res/values/strings_oe_icons.xml},
-     * подпись подхватится автоматически.
-     */
-    private static String localized(String key, String fallback) {
-        try {
-            Context context = ApplicationLoader.applicationContext;
-            int id = context.getResources().getIdentifier(key, "string", context.getPackageName());
-            return id == 0 ? fallback : LocaleController.getString(id);
-        } catch (Throwable t) {
-            return fallback;
         }
     }
 

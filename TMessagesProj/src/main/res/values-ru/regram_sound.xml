@@ -1,0 +1,12 @@
+<resources>
+    <string name="RegramMusicSound">Эквалайзер музыки</string>
+    <string name="RegramSoundNormalize">Выравнивать громкость</string>
+    <string name="RegramSoundMeter">Уровни левого и правого каналов музыки</string>
+    <string name="RegramSoundHint">Изменения слышны сразу. «Отмена» вернёт прежний звук. Выравнивание плавно сглаживает перепады громкости. Настройки действуют только на музыку в этом плеере, не на голосовые сообщения и трансляции Cast.</string>
+    <string name="RegramSoundBand">%1$d Гц   %2$s дБ</string>
+    <string name="RegramSoundPreset">Пресеты</string>
+    <string name="RegramSoundFlat">Без усиления</string>
+    <string name="RegramSoundBass">Бас</string>
+    <string name="RegramSoundVoice">Вокал</string>
+    <string name="RegramSoundBright">Яркость</string>
+</resources>

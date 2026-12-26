@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramPluginsTabMenu">Plugins tab menu</string>
+    <string name="RegramPluginsTabCatalog">Open Catalog</string>
+    <string name="RegramPluginsTabShowCatalog">Show “Open Catalog”</string>
+    <string name="RegramPluginsTabHint">Long-press the Plugins tab to open a plugin’s settings. The catalog lists installed plugins. Hiding a shortcut does not disable the plugin.</string>
+    <string name="RegramPluginsTabItems">Plugins in the menu</string>
+    <string name="RegramPluginsTabEmpty">No enabled plugins with settings.</string>
+    <string name="RegramPluginsTabUnavailable">This plugin’s settings are no longer available.</string>
+</resources>

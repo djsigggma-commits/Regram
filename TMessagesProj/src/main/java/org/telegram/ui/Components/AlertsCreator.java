@@ -104,7 +104,6 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.utils.pip.PipEnvironment;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -178,7 +177,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static tw.nekomimi.nekogram.settings.NekoChatSettingsActivity.getDeleteMenuChecks;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import tw.nekomimi.nekogram.helpers.ScheduleTimeHelper;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -668,7 +666,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
             }
-        } else if (request instanceof TL_account.updateUsername) {
+        } else if (request instanceof TL_account.updateUsername || request instanceof TLRPC.TL_channels_updateUsername) {
             switch (error.text) {
                 case "USERNAME_INVALID":
                     showSimpleAlert(fragment, LocaleController.getString(R.string.UsernameInvalid));
@@ -937,6 +935,8 @@ public class AlertsCreator {
     }
 
     public static void createSimpleTextInputAlert(Context context, BaseFragment fragment, final String title, final String info, final String hint, final String name, int maxLength, String positiveButton, Theme.ResourcesProvider resourcesProvider, MessagesStorage.StringCallback whenDone) {
+        // the field is in the dialog, not over the content the provider may colour
+        resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
         final Activity activity = AndroidUtilities.findActivity(context);
         final View currentFocus = activity != null ? activity.getCurrentFocus() : null;
 
@@ -7311,60 +7311,6 @@ public class AlertsCreator {
         return builder;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel) {
-        return createDrawOverlayPermissionDialog(activity, onCancel, false);
-    }
-
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel, boolean allowPictureInPicture) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        String svg = AndroidUtilities.readRes(R.raw.pip_video_request);
-
-        FrameLayout frameLayout = new FrameLayout(activity);
-        frameLayout.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{0xFF22364F, 0xFF22526A}));
-        frameLayout.setClipToOutline(true);
-        frameLayout.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + dp(6), AndroidUtilities.dpf2(6));
-            }
-        });
-
-        float aspectRatio = 472f / 936f;
-        View background = new View(activity);
-        background.setBackground(new BitmapDrawable(SvgHelper.getBitmap(svg, dp(320), dp(320 * aspectRatio), false)));
-        frameLayout.addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, -1, -1, -1, -1));
-
-        builder.setTopView(frameLayout);
-        builder.setTitle(LocaleController.getString(R.string.PermissionDrawAboveOtherAppsTitle));
-        builder.setMessage(LocaleController.getString(R.string.PermissionDrawAboveOtherApps));
-        builder.setPositiveButton(LocaleController.getString(R.string.Enable), (dialogInterface, i) -> {
-            if (activity != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    // no overlay and system PiP denied: the PiP settings are the closer fix
-                    if (allowPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !PipEnvironment.canDrawOverlays(activity) && !PipEnvironment.canUseSystemPip(activity)) {
-                        try {
-                            activity.startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:" + activity.getPackageName())));
-                            return;
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    try {
-                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                }
-            }
-        });
-        builder.notDrawBackgroundOnTopView(true);
-        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), onCancel);
-        builder.setTopViewAspectRatio(aspectRatio);
-        return builder;
-    }
-
     public static AlertDialog.Builder createDrawOverlayGroupCallPermissionDialog(Context context) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         String svg = AndroidUtilities.readRes(R.raw.pip_voice_request);
@@ -7944,7 +7890,12 @@ public class AlertsCreator {
             }
         }
 
-        final boolean[] checks = getDeleteMenuChecks();
+        final boolean[] checks = new boolean[]{
+                NaConfig.INSTANCE.getDefaultDeleteMenuBanUsers().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenReportSpam().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenuDeleteAll().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenuDoActionsInCommonGroups().Bool(),
+        };
         final boolean[] deleteForAll = new boolean[1];
         boolean canRevokeInbox = user != null && MessagesController.getInstance(currentAccount).canRevokePmInbox;
         int revokeTimeLimit;

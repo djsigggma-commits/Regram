@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramSettingsTitle">Настройки re:gram</string>
+    <string name="RegramSettingsTagline">Ваш мессенджер. Ваши правила.</string>
+    <string name="RegramSettingsSearch">Поиск по настройкам</string>
+    <string name="RegramSettingsUpdates">Обновления</string>
+    <string name="RegramSettingsCloud">Синхронизация настроек с облаком</string>
+    <string name="RegramSettingsPersonalization">Настройте под себя</string>
+    <string name="RegramSettingsCapabilities">Больше возможностей</string>
+    <string name="RegramSettingsGeneralHint">Перевод, загрузки и подключение</string>
+    <string name="RegramSettingsAppearanceHint">Темы, шрифты и интерфейс</string>
+    <string name="RegramSettingsChatsHint">Сообщения, медиа и жесты</string>
+    <string name="RegramSettingsFeaturesHint">Особые возможности мессенджера</string>
+    <string name="RegramSettingsPluginsHint">Расширения и новые функции</string>
+    <string name="RegramSettingsOtherHint">Эксперименты, резервные копии и другое</string>
+</resources>

@@ -12,6 +12,8 @@ import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
@@ -47,7 +49,6 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.TranscribeHelper;
@@ -101,23 +102,56 @@ public class AndroidUtil {
         return 0;
     }
 
-    private static final Pattern FORMAT_CONTROL_CHARS_PATTERN = Pattern.compile("\\p{Cf}");
-
     public static CharSequence sanitizeString(CharSequence input) {
         if (TextUtils.isEmpty(input)) {
             return input;
         }
-        // Метод висит на каждом отображаемом тексте (Emoji.replaceEmoji,
-        // превью диалогов, имена), а Matcher с replaceAll на каждую строку
-        // заводит свой буфер. \p{Cf} — это категория Character.FORMAT, так что
-        // дешёвым сканом можно вернуть вход без изменений, когда фильтровать
-        // нечего.
-        for (int i = 0, n = input.length(); i < n; i++) {
-            if (Character.getType(input.charAt(i)) == Character.FORMAT) {
-                return FORMAT_CONTROL_CHARS_PATTERN.matcher(input).replaceAll("");
+        final int length = input.length();
+        int first = 0;
+        while (first < length) {
+            int codePoint = Character.codePointAt(input, first);
+            if (Character.getType(codePoint) == Character.FORMAT) {
+                break;
             }
+            first += Character.charCount(codePoint);
         }
-        return input;
+        if (first >= length) {
+            return input;
+        }
+        if (input instanceof Spanned) {
+            SpannableStringBuilder builder = new SpannableStringBuilder(input);
+            int end = builder.length();
+            while (end > first) {
+                int codePoint = Character.codePointBefore(builder, end);
+                int start = end - Character.charCount(codePoint);
+                if (Character.getType(codePoint) == Character.FORMAT) {
+                    int deleteEnd = end;
+                    end = start;
+                    while (end > first) {
+                        int previous = Character.codePointBefore(builder, end);
+                        if (Character.getType(previous) != Character.FORMAT) {
+                            break;
+                        }
+                        end -= Character.charCount(previous);
+                    }
+                    builder.delete(end, deleteEnd);
+                } else {
+                    end = start;
+                }
+            }
+            return builder;
+        }
+        StringBuilder builder = new StringBuilder(length);
+        builder.append(input, 0, first);
+        int index = first;
+        while (index < length) {
+            int codePoint = Character.codePointAt(input, index);
+            if (Character.getType(codePoint) != Character.FORMAT) {
+                builder.appendCodePoint(codePoint);
+            }
+            index += Character.charCount(codePoint);
+        }
+        return builder.toString();
     }
 
     public static void showInputError(View view) {
@@ -129,6 +163,7 @@ public class AndroidUtil {
         if (fcm) {
             NaConfig.INSTANCE.getPushServiceType().setConfigInt(1);
             NaConfig.INSTANCE.getPushServiceTypeInAppDialog().setConfigBool(false);
+            clearInAppPush();
         } else {
             SharedPreferences.Editor editor = MessagesController.getGlobalNotificationsSettings().edit();
             editor.putBoolean("pushService", true).apply();
@@ -136,6 +171,28 @@ public class AndroidUtil {
             NaConfig.INSTANCE.getPushServiceType().setConfigInt(0);
             NaConfig.INSTANCE.getPushServiceTypeInAppDialog().setConfigBool(true);
         }
+    }
+
+    public static void clearInAppPush() {
+        MessagesController.getGlobalNotificationsSettings().edit().remove("pushService").remove("pushConnection").apply();
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (UserConfig.getInstance(a).isClientActivated()) {
+                ConnectionsManager connectionsManager = ConnectionsManager.getInstance(a);
+                connectionsManager.setPushConnectionEnabled(connectionsManager.isPushConnectionEnabled());
+            }
+        }
+        ApplicationLoader.startPushService();
+    }
+
+    public static void hapticTap(View view, int feedbackConstant) {
+        hapticTap(view, feedbackConstant, 0);
+    }
+
+    public static void hapticTap(View view, int feedbackConstant, int flags) {
+        if (view == null || NekoConfig.disableVibration.Bool()) {
+            return;
+        }
+        view.performHapticFeedback(feedbackConstant, flags);
     }
 
     public static void disableHapticFeedback(View view) {

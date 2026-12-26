@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramSettingsIconStyle">Стиль иконок настроек</string>
+    <string name="RegramSettingsIconStyleDefault">По умолчанию для каждого экрана</string>
+    <string name="RegramSettingsIconStyleFilled">Заливка · круги</string>
+    <string name="RegramSettingsIconStyleOutline">Контур · скруглённые квадраты</string>
+</resources>

@@ -86,6 +86,7 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PopupNotificationActivity;
 import org.telegram.ui.Stories.recorder.StoryEntry;
 import org.telegram.ui.Wallet.GramWallet;
+import org.telegram.ui.Wallet.CurrenciesController;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -113,7 +114,46 @@ import xyz.nextalone.nagram.NaConfig;
 public class NotificationsController extends BaseController implements NotificationCenter.NotificationCenterDelegate {
 
     public static final String EXTRA_VOICE_REPLY = "extra_voice_reply";
+    public static final String EXTRA_OAUTH_TOKEN = "oauth_token";
     public static String OTHER_NOTIFICATIONS_CHANNEL = null;
+    private static volatile String internalOauthToken;
+
+    public static String getInternalOauthToken() {
+        String token = internalOauthToken;
+        if (token != null) {
+            return token;
+        }
+        synchronized (NotificationsController.class) {
+            token = internalOauthToken;
+            if (token != null) {
+                return token;
+            }
+            SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences("Notifications", Context.MODE_PRIVATE);
+            token = prefs.getString("internal_oauth_token", null);
+            if (TextUtils.isEmpty(token)) {
+                byte[] bytes = new byte[32];
+                Utilities.random.nextBytes(bytes);
+                token = Utilities.bytesToHex(bytes);
+                prefs.edit().putString("internal_oauth_token", token).apply();
+            }
+            internalOauthToken = token;
+            return token;
+        }
+    }
+
+    public static boolean isValidInternalOauthToken(String candidate) {
+        if (TextUtils.isEmpty(candidate)) {
+            return false;
+        }
+        String expected = getInternalOauthToken();
+        if (TextUtils.isEmpty(expected)) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(
+            expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            candidate.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    }
 
     private static final DispatchQueue2 notificationsQueue = new DispatchQueue2("notificationsQueue");
     private final ArrayList<MessageObject> pushMessages = new ArrayList<>();
@@ -437,6 +477,10 @@ public class NotificationsController extends BaseController implements Notificat
     private String getGramTransferNotification(MessageObject messageObject, String name) {
         TLRPC.TL_messageActionGramTransfer action = (TLRPC.TL_messageActionGramTransfer) messageObject.messageOwner.action;
         boolean unknown = UserObject.isService(messageObject.getDialogId());
+        if (unknown && !TextUtils.isEmpty(action.onramp_provider_name)) {
+            return LocaleController.formatString(R.string.NotificationGramTransferOnramp, GramWallet.formatGramsWithUnit(action.amount),
+                CurrenciesController.capitalizeFirstLetter(action.onramp_provider_name, java.util.Locale.getDefault()));
+        }
         boolean comment = !action.comment_encrypted && !TextUtils.isEmpty(action.comment);
         int stringId = unknown
                 ? (comment ? R.string.NotificationGramTransferUnknownComment : R.string.NotificationGramTransferUnknown)
@@ -1240,10 +1284,10 @@ public class NotificationsController extends BaseController implements Notificat
                     }
                     continue;
                 }
-                if (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId())) {
+                if (!AyuFilter.isDialogExcluded(messageObject.getDialogId()) && (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId()))) {
                     continue;
                 }
-                if (AyuFilter.isBlockedChannel(messageObject.getFromChatId())) {
+                if (AyuFilter.isBlockedChannel(messageObject.getFromChatId()) && !AyuFilter.isDialogExcluded(messageObject.getDialogId())) {
                     continue;
                 }
                 if (!messageObject.isOauthPush && AyuFilter.isFiltered(messageObject, null)) {
@@ -2121,7 +2165,9 @@ public class NotificationsController extends BaseController implements Notificat
                             TLRPC.TL_messageActionStarGiftUnique.class,
                             TLRPC.TL_messageActionPaidMessagesPrice.class,
                             TLRPC.TL_messageActionPaidMessagesRefunded.class,
-                            TLRPC.TL_messageActionGiftTon.class
+                            TLRPC.TL_messageActionGiftTon.class,
+                            TLRPC.TL_messageActionBotInvite.class,
+                            TLRPC.TL_messageActionStarGiftOnchainOffer.class
                     )) {
                         return messageObject.messageText.toString();
                     } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionPhoneCall) {
@@ -2772,7 +2818,8 @@ public class NotificationsController extends BaseController implements Notificat
                         if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer) {
                             msg = getGramTransferNotification(messageObject, name);
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionChangeCreator ||
-                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionNewCreatorPending) {
+                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionNewCreatorPending ||
+                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionBotInvite) {
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSetSameChatWallPaper) {
                             msg = LocaleController.getString(R.string.WallpaperSameNotification);
@@ -2795,7 +2842,7 @@ public class NotificationsController extends BaseController implements Notificat
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftPremium || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftTon) {
                             msg = messageObject.messageText.toString();
-                        } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique) {
+                        } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftOnchainOffer) {
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSuggestBirthday || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSuggestProfilePhoto) {
                             msg = messageObject.messageText.toString();
@@ -4834,6 +4881,7 @@ public class NotificationsController extends BaseController implements Notificat
             intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
             if (lastMessageObject != null && lastMessageObject.isOauthPush) {
                 intent.putExtra("oauth_url", lastMessageObject.localName);
+                intent.putExtra(EXTRA_OAUTH_TOKEN, getInternalOauthToken());
             }
             //intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
             if (lastMessageObject.isStoryReactionPush) {
@@ -5576,10 +5624,10 @@ public class NotificationsController extends BaseController implements Notificat
                         FileLog.d("showExtraNotifications: ["+dialogId+"] continue; topic id is not equal: topicId=" + topicId + " messageTopicId=" + messageTopicId + "; selfId=" + getUserConfig().getClientUserId());
                         continue;
                     }
-                    if (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId())) {
+                    if (!AyuFilter.isDialogExcluded(messageObject.getDialogId()) && (NekoConfig.ignoreBlocked.Bool() && getMessagesController().blockePeers.indexOfKey(messageObject.getFromChatId()) >= 0 || AyuFilter.isCustomFilteredPeer(messageObject.getFromChatId()))) {
                         continue;
                     }
-                    if (AyuFilter.isBlockedChannel(messageObject.getFromChatId())) {
+                    if (AyuFilter.isBlockedChannel(messageObject.getFromChatId()) && !AyuFilter.isDialogExcluded(messageObject.getDialogId())) {
                         continue;
                     }
                     if (!messageObject.isOauthPush && AyuFilter.isFiltered(messageObject, null)) {
@@ -5822,6 +5870,7 @@ public class NotificationsController extends BaseController implements Notificat
             intent.addCategory(Intent.CATEGORY_LAUNCHER);
             if (lastMessageObject != null && lastMessageObject.isOauthPush) {
                 intent.putExtra("oauth_url", lastMessageObject.localName);
+                intent.putExtra(EXTRA_OAUTH_TOKEN, getInternalOauthToken());
             } else if (lastMessageObject != null && lastMessageObject.isStoryReactionPush) {
                 intent.putExtra("storyId", Math.abs(lastMessageObject.getId()));
             } else if (lastMessageObject != null && lastMessageObject.isLiveStoryPush) {

@@ -86,6 +86,14 @@ public final class QuickThemeActivity extends BaseFragment {
             applyTheme();
         });
         content.addView(enabled);
+        TextSettingsCell profiles = new TextSettingsCell(context);
+        profiles.setText(getString(R.string.RegramLooks), true);
+        profiles.setOnClickListener(v -> presentFragment(new AppearanceProfilesActivity()));
+        content.addView(profiles);
+        TextSettingsCell bubbles = new TextSettingsCell(context);
+        bubbles.setText(getString(R.string.OEChatsBubbleEditor), true);
+        bubbles.setOnClickListener(v -> presentFragment(new BubbleEditorActivity()));
+        content.addView(bubbles);
         hideNavigationBackdrop = new TextCheckCell(context);
         hideNavigationBackdrop.setOnClickListener(view -> {
             NekoConfig.regramQuickHideNavigationBackdrop.toggleConfigBool();
@@ -126,6 +134,11 @@ public final class QuickThemeActivity extends BaseFragment {
         content.addView(info);
         refreshControls();
         return fragmentView;
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        refreshControls();
     }
 
     private void refreshControls() {

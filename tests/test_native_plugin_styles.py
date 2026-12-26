@@ -23,13 +23,14 @@ def classes(tmp_path_factory):
         'org/telegram/messenger/ApplicationLoader.java': 'package org.telegram.messenger; public class ApplicationLoader {public static android.content.Context applicationContext=new android.content.Context();}',
         'org/telegram/messenger/UserConfig.java': 'package org.telegram.messenger; public class UserConfig {public boolean showCallsTab=true;public static UserConfig getInstance(int i){return new UserConfig();}}',
         'org/telegram/ui/MainTabsActivity.java': 'package org.telegram.ui; public class MainTabsActivity {public static final int TABS_COUNT=5;}',
-        'app/regram/appearance/AppearanceConfig.java': 'package app.regram.appearance; public class AppearanceConfig {public static boolean showFeedTab(){return false;}}',
+        'app/regram/appearance/AppearanceConfig.java': 'package app.regram.appearance; public class AppearanceConfig {public static boolean showFeedTab(){return false;}public static boolean showMusicTab(){return false;}}',
         'app/regram/appearance/MainTabsUiHelper.java': 'package app.regram.appearance; public class MainTabsUiHelper {public static boolean isIosNavigationBar(){return false;}}',
         'xyz/nextalone/nagram/NaConfig.java': '''package xyz.nextalone.nagram; public class NaConfig {
             public static NaConfig INSTANCE=new NaConfig();public static class Flag {public boolean value;public boolean Bool(){return value;}}
-            public Flag titles=new Flag(),contacts=new Flag(),calls=new Flag(),profile=new Flag();
+            public Flag titles=new Flag(),contacts=new Flag(),calls=new Flag(),profile=new Flag(),plugins=new Flag();
             public Flag getMainTabsHideTitles(){return titles;}public Flag getMainTabsHideContacts(){return contacts;}
             public Flag getMainTabsHideCallsSettings(){return calls;}public Flag getMainTabsHideProfile(){return profile;}
+            public Flag getMainTabsHidePlugins(){return plugins;}
         }''',
         'StyleTest.java': '''import app.regram.appearance.*;import tw.nekomimi.nekogram.helpers.MainTabsHelper;
         import org.telegram.messenger.ApplicationLoader;import xyz.nextalone.nagram.NaConfig;
@@ -44,6 +45,26 @@ def classes(tmp_path_factory):
                     assert MainTabsHelper.getFragmentsCount()==5 && MainTabsHelper.getMainTabsHeight()==56;
                     NaConfig.INSTANCE.contacts.value=true;assert MainTabsHelper.getFragmentsCount()==4;
                     NaConfig.INSTANCE.profile.value=true;assert MainTabsHelper.getFragmentsCount()==3;
+                    break;
+                case "plugins_tab":
+                    for (boolean hideContacts : new boolean[]{false,true}) {
+                        for (boolean hideProfile : new boolean[]{false,true}) {
+                            NaConfig.INSTANCE.contacts.value=hideContacts;
+                            NaConfig.INSTANCE.profile.value=hideProfile;
+                            int calls=MainTabsHelper.getCallsOrSettingsPosition();
+                            int profile=MainTabsHelper.getProfilePosition();
+                            int count=MainTabsHelper.getFragmentsCount();
+                            int width=MainTabsHelper.getTabsViewWidth();
+                            assert MainTabsHelper.getPluginsPosition()==count-1;
+                            NaConfig.INSTANCE.plugins.value=true;
+                            assert MainTabsHelper.getFragmentsCount()==count-1 && MainTabsHelper.getPluginsPosition()==-1;
+                            assert MainTabsHelper.getTabsViewWidth()==width-MainTabsHelper.TAB_WIDTH;
+                            assert MainTabsHelper.getCallsOrSettingsPosition()==calls;
+                            assert MainTabsHelper.getProfilePosition()==profile;
+                            NaConfig.INSTANCE.plugins.value=false;
+                            assert MainTabsHelper.getFragmentsCount()==count && MainTabsHelper.getPluginsPosition()==count-1;
+                        }
+                    }
                     break;
                 case "legacy":
                     for(String key:new String[]{"expressive","compact","hide_labels","search_button","hide_header_search","weex_md3_nav","weex_palette","font_enabled","profile_chips"})put(key,true);
@@ -100,7 +121,7 @@ def classes(tmp_path_factory):
     return out
 
 
-@pytest.mark.parametrize('case', ['defaults', 'legacy', 'cache', 'clamp', 'animations', 'radii'])
+@pytest.mark.parametrize('case', ['defaults', 'plugins_tab', 'legacy', 'cache', 'clamp', 'animations', 'radii'])
 def test_actual_chip_rules_and_stock_routes(classes, case):
     subprocess.run(['java', '-ea', '-cp', str(classes), 'StyleTest', case], check=True, capture_output=True, text=True, timeout=20)
 

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="RegramToolbarShapeNames">
+        <item>Круг</item>
+        <item>Квадрат</item>
+        <item>Наклонная</item>
+        <item>Арка</item>
+        <item>Веер</item>
+        <item>Стрелка</item>
+        <item>Полукруг</item>
+        <item>Овал</item>
+        <item>Капсула</item>
+        <item>Треугольник</item>
+        <item>Ромб</item>
+        <item>Ракушка</item>
+        <item>Пятиугольник</item>
+        <item>Кристалл</item>
+        <item>Солнце</item>
+        <item>Яркое солнце</item>
+        <item>Печенье 4</item>
+        <item>Печенье 6</item>
+        <item>Печенье 7</item>
+        <item>Печенье 9</item>
+        <item>Печенье 12</item>
+        <item>Призрак</item>
+        <item>Клевер 4</item>
+        <item>Клевер 8</item>
+        <item>Вспышка</item>
+        <item>Мягкая вспышка</item>
+        <item>Взрыв</item>
+        <item>Мягкий взрыв</item>
+        <item>Цветок</item>
+        <item>Облако</item>
+        <item>Пухлый ромб</item>
+        <item>Пиксельный круг</item>
+        <item>Пиксельный треугольник</item>
+        <item>Булочка</item>
+        <item>Сердце</item>
+    </string-array>
+</resources>

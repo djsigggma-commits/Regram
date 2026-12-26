@@ -787,7 +787,7 @@ class ChatMessagePoll {
                 instantTextWidth = Math.max(instantTextWidth, (int) Math.ceil(Theme.chat_instantViewPaint.measureText(str)));
             }
             int timeWidthTotal = cell.timeWidth + (messageObject.isOutOwnerForLayout() ? dp(20) : 0) + cell.getExtraTimeX();
-            if (!cell.reactionsLayoutInBubble.isSmall && cell.reactionsLayoutInBubble.isEmpty && timeWidthTotal >= (cell.backgroundWidth - dp(76) - instantTextWidth) / 2) {
+            if (!cell.reactionsLayoutInBubble.isSmall && cell.reactionsLayoutInBubble.isEmpty && !cell.isCompactTimeInName() && timeWidthTotal >= (cell.backgroundWidth - dp(76) - instantTextWidth) / 2) {
                 cell.totalHeight += dp(18);
                 cell.instantTextNewLine = true;
             }
@@ -797,7 +797,7 @@ class ChatMessagePoll {
                 cell.reactionsLayoutInBubble.measure(maxWidth, Gravity.LEFT);
                 cell.totalHeight += cell.reactionsLayoutInBubble.height + dp(12);
                 int timeWidthTotal = cell.timeWidth + (messageObject.isOutOwnerForLayout() ? dp(20) : 0) + cell.getExtraTimeX();
-                if (timeWidthTotal >= (cell.backgroundWidth - dp(24) - cell.reactionsLayoutInBubble.lastLineX)) {
+                if (!cell.isCompactTimeInName() && timeWidthTotal >= (cell.backgroundWidth - dp(24) - cell.reactionsLayoutInBubble.lastLineX)) {
                     cell.totalHeight += dp(16);
                     cell.reactionsLayoutInBubble.positionOffsetY -= dp(16);
                 }
@@ -818,11 +818,17 @@ class ChatMessagePoll {
                 cell.pollCheckBox[a].setDrawUnchecked(false);
                 cell.pollCheckBox[a].setCuttingCheck(true);
                 cell.pollCheckBox[a].setBackgroundType(9);
+                if (cell.isCellAttachedToWindow()) {
+                    cell.pollCheckBox[a].onAttachedToWindow();
+                }
             }
         }
 
         if (recentVotersDrawable == null) {
             recentVotersDrawable = new AvatarsListDrawable(cell.currentAccount, cell, dp(16), dp(7f), dpf2(1));
+            if (cell.imageReceiversAttachState) {
+                recentVotersDrawable.attach();
+            }
         }
     }
 

@@ -74,7 +74,7 @@ public class FileUploadOperation {
     private ArrayList<byte[]> freeRequestIvs;
     private int requestNum;
     private String uploadingFilePath;
-    private int state;
+    private volatile int state;
     private byte[] readBuffer;
     private FileUploadOperationDelegate delegate;
     public final SparseIntArray requestTokens = new SparseIntArray();
@@ -207,19 +207,29 @@ public class FileUploadOperation {
         AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
     }
 
-    public void cancel() {
-        if (state == 3) {
-            return;
+    private synchronized boolean switchState(int expected, int newState) {
+        if (state != expected) {
+            return false;
         }
-        state = 2;
+        state = newState;
+        return true;
+    }
+
+    public void cancel() {
+        synchronized (this) {
+            if (state == 2 || state == 3 || state == 4) {
+                return;
+            }
+            state = 2;
+        }
         Utilities.stageQueue.postRunnable(() -> {
             for (int a = 0; a < requestTokens.size(); a++) {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(a), true);
             }
+            cleanup();
         });
         AutoDeleteMediaTask.unlockFile(uploadingFilePath);
         delegate.didFailedUploadingFile(this);
-        cleanup();
     }
 
     private void cleanup() {
@@ -232,7 +242,7 @@ public class FileUploadOperation {
                 remove(fileKey + "_id").
                 remove(fileKey + "_iv").
                 remove(fileKey + "_key").
-                remove(fileKey + "_ivc").commit();
+                remove(fileKey + "_ivc").apply();
         try {
             if (stream != null) {
                 stream.close();
@@ -316,6 +326,7 @@ public class FileUploadOperation {
 
         final int currentRequestBytes;
         final byte[] currentRequestIv;
+        NativeByteBuffer requestBuffer = null;
         try {
             started = true;
             if (stream == null) {
@@ -346,9 +357,9 @@ public class FileUploadOperation {
                     isBigFile = true;
                 }
 
-                long maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFileParts;
+                long maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
                 if (AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() && totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE) {
-                    maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFilePartsPremium;
+                    maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
                 }
                 uploadChunkSize = (int) Math.max(slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig : NekoConfig.uploadBoost.Bool() || isFastUpload() ? minUploadChunkSizeBoost : minUploadChunkSize, (totalFileSize + 1024L * maxUploadParts - 1) / (1024L * maxUploadParts));
                 if (1024 % uploadChunkSize != 0) {
@@ -499,6 +510,10 @@ public class FileUploadOperation {
                 }
             }
 
+            if (currentUploadRequetsCount >= maxRequestsCount) {
+                return;
+            }
+
             if (estimatedSize != 0) {
                 if (readBytesCount + uploadChunkSize > availableSize) {
                     return;
@@ -524,6 +539,7 @@ public class FileUploadOperation {
                 toAdd += 16 - currentRequestBytes % 16;
             }
             NativeByteBuffer sendBuffer = new NativeByteBuffer(currentRequestBytes + toAdd);
+            requestBuffer = sendBuffer;
             if (nextPartFirst || currentRequestBytes != uploadChunkSize || estimatedSize == 0 && totalPartsCount == currentPartNum + 1) {
                 if (uploadFirstPartLater) {
                     nextPartFirst = true;
@@ -538,9 +554,8 @@ public class FileUploadOperation {
                     sendBuffer.writeByte(0);
                 }
                 Utilities.aesIgeEncryption(sendBuffer.buffer, key, ivChange, true, true, 0, currentRequestBytes + toAdd);
-                currentRequestIv = freeRequestIvs.get(0);
+                currentRequestIv = freeRequestIvs.isEmpty() ? new byte[32] : freeRequestIvs.remove(0);
                 System.arraycopy(ivChange, 0, currentRequestIv, 0, 32);
-                freeRequestIvs.remove(0);
             } else {
                 currentRequestIv = null;
             }
@@ -570,7 +585,12 @@ public class FileUploadOperation {
             readBytesCount += currentRequestBytes;
         } catch (Exception e) {
             FileLog.e(e);
-            state = 4;
+            if (requestBuffer != null) {
+                requestBuffer.reuse();
+            }
+            if (!switchState(1, 4)) {
+                return;
+            }
             delegate.didFailedUploadingFile(this);
             cleanup();
             return;
@@ -578,7 +598,7 @@ public class FileUploadOperation {
         currentPartNum++;
         currentUploadRequetsCount++;
         final int requestNumFinal = requestNum++;
-        final long currentRequestBytesOffset = currentRequestPartNum + currentRequestBytes;
+        final long currentRequestBytesOffset = readBytesCount;
         final int requestSize = finalRequest.getObjectSize() + 4;
         final int currentOperationGuid = operationGuid;
 
@@ -641,8 +661,7 @@ public class FileUploadOperation {
                 }
                 delegate.didChangedUploadProgress(FileUploadOperation.this, uploadedBytesCount, size);
                 currentUploadRequetsCount--;
-                if (isLastPart && currentUploadRequetsCount == 0 && state == 1) {
-                    state = 3;
+                if (isLastPart && currentUploadRequetsCount == 0 && switchState(1, 3)) {
                     if (key == null) {
                         TLRPC.InputFile result;
                         if (isBigFile) {
@@ -705,7 +724,7 @@ public class FileUploadOperation {
                                 if (isEncrypted) {
                                     editor.putString(fileKey + "_ivc", Utilities.bytesToHex(ivToSave));
                                 }
-                                editor.commit();
+                                editor.apply();
                             }
                         } else {
                             UploadCachedResult result = new UploadCachedResult();
@@ -721,7 +740,9 @@ public class FileUploadOperation {
                     startUploadRequests();
                 }
             } else {
-                state = 4;
+                if (!switchState(1, 4)) {
+                    return;
+                }
                 delegate.didFailedUploadingFile(FileUploadOperation.this);
                 cleanup();
             }

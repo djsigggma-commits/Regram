@@ -1,0 +1,52 @@
+{
+  "feature": "history",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/appearance/AppearanceProfile.java",
+      "before_sha256": "830e09a0c435974f8ed29c7f39050b458e224d24ca9fa145abcd2e6deb6949d8",
+      "sha256": "2df7b22673a82108144ebeee820fe49d8e989df54c7226385f4f5393bcce0312"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicActivity.java",
+      "before_sha256": "8fab817515debcfe6468e1333cee6c21f033fb0edb184151f28a4b384b30bae6",
+      "sha256": "2b81dcfe6d9f52c29b14e5fb1f17df1e35ce498b788c60d129c3aaa771094f2d"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicDatabase.java",
+      "before_sha256": "05463ac17428ac04d6605891ff1f1d2bd30a55c7a40e19bbc0dc1cc87ba20d7f",
+      "sha256": "7e2a8863c3923e33d46d53b29be1680089f6a3bc1860f68a8601e7de02dda8cc"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicLibrary.java",
+      "before_sha256": "699170f322eca548d237c15859e97df3c0245676ed9d1911907747f596889cc9",
+      "sha256": "93ab548842ec22562a63929345d7ab7e72d9048298fb75bbad57877436d46d80"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/ShortcutsActivity.java",
+      "before_sha256": "237cb5ef3d4336ff01f5a347a18ccfe08f0e03b0d95db6e9847040689e735f30",
+      "sha256": "43391cbd6ed8e5aafa4c61787941ae8be57e87a1209a0cb7a366821085a56541"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java",
+      "before_sha256": "145f8af7e9b623c72be31ce240da27146778236fcb59701815e09912f3b43be0",
+      "sha256": "7a3cda30031434f5b016825524d28b3b2a104ce91afe07729e7b84a96218adda"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_backup_rules.xml",
+      "before_sha256": "7c068207f9b2aa0e1fca5d44f36bc24d70274acdbf80104412c9cb7a81936f05",
+      "sha256": "1c9029faf5d41d6b559974b3a28dfc9f0a08ce79227bd69e155800249674a729"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_data_extraction_rules.xml",
+      "before_sha256": "84b52983d8d595599928e9f732aa29a9036ee67fb3d903bdae80324cd922ec42",
+      "sha256": "dd01d4e220e15481966d2afac908f1e0e8c8e5e9bd7890daf21abcaa3cc1b2f2"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/appearance/SettingsHistory.java": "a20ec0917d5cb4cab431b6e3a381a6d07b9ec90778a4bfa14c78fa3ed907c0e0",
+    "TMessagesProj/src/main/java/app/regram/music/MusicHistoryActivity.java": "6c08012b6573efd99e1358adfde78e0a156a1798af8cd0948e8ac7a2b709e439",
+    "TMessagesProj/src/main/java/app/regram/settings/SettingsHistoryActivity.java": "feb2e3b76d8b92828cf7c8a8cea134d73aed1203cb9b17a013a6d22cea767618",
+    "TMessagesProj/src/main/res/values/regram_history.xml": "df93993c4bcb1a415e8ba1398daa3674524ea052846f4ea911eeb29a9be939a6",
+    "TMessagesProj/src/main/res/values-ru/regram_history.xml": "a574f5d105a1de929a4b94564fd2a803270f5cf50239971f6603c5491da0bd7f"
+  }
+}

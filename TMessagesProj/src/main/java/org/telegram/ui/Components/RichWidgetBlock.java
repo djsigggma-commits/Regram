@@ -141,7 +141,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
     private void estimateSafeArea() {
         org.telegram.messenger.MessageObject object = root.messageObject;
         if (message == null || object == null || object.messageOwner == null) return;
-        boolean over = !(object.isCompactMode() && !object.isOutOwner())
+        boolean over = !root.isCompactIn()
                 && (android.text.TextUtils.isEmpty(object.messageOwner.message) || object.messageOwner.invert_media);
         if (!over) {
             message.setSafeArea(0, 0, false);
@@ -163,7 +163,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
             Drawable icon = Theme.chat_msgInViewsDrawable;
             width += (int) Math.ceil(paint.measureText(views)) + icon.getIntrinsicWidth() * (paint.getTextSize() - dp(2)) / icon.getIntrinsicHeight() + dp(10);
         }
-        message.setSafeArea(cssCeil(timeBand()), cssCeil(timeCorner(width, object.isOutOwner())), false);
+        message.setSafeArea(cssCeil(timeBand()), cssCeil(timeCorner(width, root.isOut())), false);
     }
 
     /** The height of the time's band at the widget's bottom, in px: its backing (17 dp) and the 6 dp under it. */
@@ -263,6 +263,10 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
 
     @Override
     protected void onAttachedToWindow() {
+        if (WidgetMedia.revive(embed.url, root.messageObject)) {
+            message = null;
+            WidgetMedia.register(embed.url, this);
+        }
         if (message == null) message = WidgetMedia.find(embed.url);
         if (message == null && tapPlaceholder == null && WidgetMedia.isAutoplayBlocked(embed.url)) {
             tapPlaceholder = new app.regram.chats.WidgetPlaceholder(() -> { if (view != null) view.invalidate(); });
@@ -302,9 +306,10 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
 
     @Override
     protected void onDetachedFromWindow() {
-        if (player == null) return;
-        stop();
-        player.unbind();
+        if (player != null) {
+            stop();
+            player.unbind();
+        }
         // Once this block let the widget go, another one still attached may run it.
         WidgetMedia.detach(embed.url, this);
     }

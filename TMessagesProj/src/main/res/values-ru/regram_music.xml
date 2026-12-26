@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramMusicTitle">Музыка</string>
+    <string name="RegramMusicShowTab">Показывать вкладку «Музыка»</string>
+    <string name="RegramMusicSearchHint">Песни и исполнители</string>
+    <string name="RegramMusicLiked">Понравившиеся</string>
+    <string name="RegramMusicLikedInfo">Нажми сердечко у песни, и она появится здесь. Загруженные песни играют даже без сети.</string>
+    <string name="RegramMusicRecent">Недавно играло</string>
+    <string name="RegramMusicAll">Все</string>
+    <string name="RegramMusicPlaylists">Плейлисты</string>
+    <string name="RegramMusicNewPlaylist">Новый плейлист</string>
+    <string name="RegramMusicPlaylistName">Название</string>
+    <string name="RegramMusicRenamePlaylist">Переименовать плейлист</string>
+    <string name="RegramMusicDeletePlaylist">Удалить плейлист</string>
+    <string name="RegramMusicDeletePlaylistInfo">Удалить этот плейлист? Песни и офлайн-загрузки останутся.</string>
+    <string name="RegramMusicAddToPlaylist">Добавить в плейлист</string>
+    <string name="RegramMusicRemoveFromPlaylist">Убрать из плейлиста</string>
+    <string name="RegramMusicMoveUp">Переместить выше</string>
+    <string name="RegramMusicMoveDown">Переместить ниже</string>
+    <string name="RegramMusicForYou">Для тебя</string>
+    <string name="RegramMusicRecommendationsInfo">Подборка из музыки в твоих чатах с учётом любимых и недавно прослушанных исполнителей.</string>
+    <string name="RegramMusicRefresh">Обновить</string>
+    <string name="RegramMusicFromChats">Из твоих чатов</string>
+    <string name="RegramMusicCollectionEmpty">Пока нет песен. Включи музыку или добавь песни через меню трека.</string>
+    <string name="RegramMusicChatsEmpty">Здесь появится музыка из твоих чатов Telegram. Обнови список или найди песню через поиск.</string>
+    <string name="RegramMusicPlayAll">Воспроизвести всё</string>
+    <string name="RegramMusicOpenPlayer">Открыть плеер</string>
+    <string name="RegramMusicPlaybackFailed">Не удалось начать воспроизведение. Загрузи песню или попробуй ещё раз.</string>
+    <string name="RegramMusicLike">Нравится</string>
+    <string name="RegramMusicUnlike">Больше не нравится</string>
+    <string name="RegramMusicDownload">Скачать для прослушивания без сети</string>
+    <string name="RegramMusicRemoveDownload">Удалить офлайн-загрузку</string>
+    <string name="RegramMusicOffline">Без сети</string>
+    <string name="RegramMusicDownloading">Загружается…</string>
+    <string name="RegramMusicDownloadFailed">Не удалось сохранить песню офлайн. Проверь подключение и свободное место, затем повтори загрузку через меню трека.</string>
+    <string name="RegramMusicStorageError">Не удалось обновить медиатеку. Проверь свободное место и попробуй ещё раз.</string>
+    <string name="RegramMusicProtected">В этом чате запрещено сохранение музыки.</string>
+    <string name="RegramMusicShowInChat">Показать в чате</string>
+    <string name="RegramMusicRetry">Не удалось загрузить песни. Нажми, чтобы повторить</string>
+    <string name="RegramMusicLoadMore">Загрузить ещё песни</string>
+    <string name="RegramMusicTelegram">re:gram</string>
+    <string name="RegramMusicSearchInfo">Ищи в своих чатах, на SoundCloud, YouTube Music и Bandcamp</string>
+    <string name="RegramMusicOnlineNetwork">Не удалось получить музыку. Проверь подключение и нажми, чтобы повторить.</string>
+    <string name="RegramMusicOnlineBlocked">Сервис заблокировал запрос или требует вход. Попробуй другой трек или источник.</string>
+    <string name="RegramMusicOnlineUnavailable">Трек недоступен или сервис не предоставил воспроизводимое аудио. Попробуй другой трек или источник.</string>
+    <string name="RegramMusicOpenBrowser">Открыть источник в браузере</string>
+    <string name="RegramMusicNoResults">Песни не найдены</string>
+    <string name="RegramMusicEnd">Все подходящие песни загружены</string>
+    <plurals name="RegramMusicTrackCount">
+        <item quantity="one">%d песня</item>
+        <item quantity="few">%d песни</item>
+        <item quantity="many">%d песен</item>
+        <item quantity="other">%d песни</item>
+    </plurals>
+</resources>

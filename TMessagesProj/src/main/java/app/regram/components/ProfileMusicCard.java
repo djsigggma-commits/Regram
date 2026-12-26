@@ -250,8 +250,9 @@ public class ProfileMusicCard extends FrameLayout {
             } catch (Throwable ignore) {
                 return;
             } finally {
-                // This copy belongs to us; the image receiver's bitmap must stay untouched.
-                copy.recycle();
+                if (!copy.isRecycled()) {
+                    copy.recycle();
+                }
             }
             double contrast = ColorUtils.calculateContrast(Color.WHITE, base);
             if (contrast > 15) {

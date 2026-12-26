@@ -48,6 +48,9 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.ProxyRotationController;
 import org.telegram.messenger.R;
+
+import app.regram.proxy.TgWsProxy;
+import app.regram.settings.TgWsSettingsActivity;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.tgnet.ConnectionsManager;
@@ -72,6 +75,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SlideChooseView;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Collections;
@@ -93,10 +97,15 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private int currentConnectionState;
 
     private boolean useProxySettings;
+    private static final int MAX_CONCURRENT_PROXY_CHECKS = 5;
+    private final ArrayList<SharedConfig.ProxyInfo> pendingProxyChecks = new ArrayList<>();
+    private int runningProxyChecks;
+    private boolean proxyChecksStopped;
 
     private int rowCount;
     @Keep
     private int useProxyRow;
+    private int bypassRow;
     private int disableConditionsRow;
     private int useProxyShadowRow;
     private int connectionsHeaderRow;
@@ -382,6 +391,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxyCheckDone);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didUpdateConnectionState);
+        proxyChecksStopped = true;
+        for (int a = 0, count = pendingProxyChecks.size(); a < count; a++) {
+            pendingProxyChecks.get(a).checking = false;
+        }
+        pendingProxyChecks.clear();
     }
 
     private final static int na_menu_other = 1001;
@@ -470,6 +484,14 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter);
         listView.setOnItemClickListener((view, position) -> {
+            if (position == bypassRow) {
+                TgWsProxy.setEnabled(!TgWsProxy.enabled());
+                ((TextCheckCell) view).setChecked(TgWsProxy.enabled());
+                if (TgWsProxy.state() == TgWsProxy.State.PAUSED) {
+                    android.widget.Toast.makeText(view.getContext(), getString(R.string.TgWsPauseHint), android.widget.Toast.LENGTH_LONG).show();
+                }
+                return;
+            }
             if (position == useProxyRow) {
                 if (SharedConfig.currentProxy == null) {
                     if (!proxyList.isEmpty()) {
@@ -496,8 +518,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
                 editor.putBoolean("proxy_enabled", useProxySettings);
                 editor.commit();
+                tw.nekomimi.nekogram.utils.ProxyUtil.clearProxyAutoDisabled();
 
-                ConnectionsManager.setProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
+                tw.nekomimi.nekogram.utils.ProxyUtil.applyProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
                 NotificationCenter.getGlobalInstance().removeObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().addWeakObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
@@ -542,7 +565,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     TextCheckCell textCheckCell = (TextCheckCell) holder.itemView;
                     textCheckCell.setChecked(true);
                 }
-                ConnectionsManager.setProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
+                tw.nekomimi.nekogram.utils.ProxyUtil.applyProxySettings(useProxySettings, SharedConfig.currentProxy.settings);
             } else if (position == proxyAddRow) {
                 presentFragment(new ProxySettingsActivity());
             } else if (position == deleteAllRow) {
@@ -573,6 +596,10 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             }
         });
         listView.setOnItemLongClickListener((view, position) -> {
+            if (position == bypassRow) {
+                presentFragment(new TgWsSettingsActivity());
+                return true;
+            }
             if (position >= proxyStartRow && position < proxyEndRow) {
                 listAdapter.toggleSelected(position);
                 return true;
@@ -667,6 +694,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     private void updateRows(boolean notify) {
         rowCount = 0;
         useProxyRow = rowCount++;
+        bypassRow = rowCount++;
         // Условия отключения показываем всегда: в exteraGram они на виду, а у нас
         // раньше лежали в настройках NagramX, спрятанных по умолчанию.
         disableConditionsRow = rowCount++;
@@ -792,25 +820,50 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     }
 
     private void checkProxyList(boolean force) {
+        if (proxyChecksStopped) {
+            return;
+        }
         for (int a = 0, count = proxyList.size(); a < count; a++) {
             final SharedConfig.ProxyInfo proxyInfo = proxyList.get(a);
             if (proxyInfo.checking || SystemClock.elapsedRealtime() - proxyInfo.availableCheckTime < (proxyInfo.available ? 20 : 5) * 1000 && !force) {
                 continue;
             }
             proxyInfo.checking = true;
-            ConnectionsManager.getInstance(currentAccount).checkProxy(proxyInfo.settings, time -> AndroidUtilities.runOnUIThread(() -> {
-                proxyInfo.availableCheckTime = SystemClock.elapsedRealtime();
-                proxyInfo.checking = false;
-                if (time == -1) {
-                    proxyInfo.available = false;
-                    proxyInfo.ping = 0;
-                } else {
-                    proxyInfo.ping = time;
-                    proxyInfo.available = true;
-                }
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
-            }));
+            pendingProxyChecks.add(proxyInfo);
         }
+        startPendingProxyChecks();
+    }
+
+    private void startPendingProxyChecks() {
+        while (!proxyChecksStopped && runningProxyChecks < MAX_CONCURRENT_PROXY_CHECKS && !pendingProxyChecks.isEmpty()) {
+            final SharedConfig.ProxyInfo proxyInfo = pendingProxyChecks.remove(0);
+            if (!SharedConfig.proxyList.contains(proxyInfo)) {
+                proxyInfo.checking = false;
+                continue;
+            }
+            runningProxyChecks++;
+            checkProxy(currentAccount, proxyInfo, new WeakReference<>(this));
+        }
+    }
+
+    private static void checkProxy(int account, SharedConfig.ProxyInfo proxyInfo, WeakReference<ProxyListActivity> activityRef) {
+        ConnectionsManager.getInstance(account).checkProxy(proxyInfo.settings, time -> AndroidUtilities.runOnUIThread(() -> {
+            proxyInfo.availableCheckTime = SystemClock.elapsedRealtime();
+            proxyInfo.checking = false;
+            if (time == -1) {
+                proxyInfo.available = false;
+                proxyInfo.ping = 0;
+            } else {
+                proxyInfo.ping = time;
+                proxyInfo.available = true;
+            }
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
+            ProxyListActivity activity = activityRef.get();
+            if (activity != null) {
+                activity.runningProxyChecks--;
+                activity.startPendingProxyChecks();
+            }
+        }));
     }
 
     @Override
@@ -840,6 +893,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
 
             updateRows(false);
         } else if (id == NotificationCenter.proxySettingsChanged) {
+            useProxySettings = MessagesController.getGlobalMainSettings().getBoolean("proxy_enabled", false) && !SharedConfig.proxyList.isEmpty();
             updateRows(true);
         } else if (id == NotificationCenter.didUpdateConnectionState) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
@@ -983,7 +1037,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 case VIEW_TYPE_TEXT_CHECK: {
                     TextCheckCell checkCell = (TextCheckCell) holder.itemView;
                     if (position == useProxyRow) {
-                        checkCell.setTextAndCheck(getString(R.string.UseProxySettings), useProxySettings, rotationRow != -1);
+                        checkCell.setTextAndCheck(getString(R.string.UseProxySettings), useProxySettings, true);
+                    } else if (position == bypassRow) {
+                        checkCell.setTextAndCheck(getString(R.string.TgWsActivate), TgWsProxy.enabled(), false);
                     } else if (position == rotationRow) {
                         checkCell.setTextAndCheck(getString(R.string.UseProxyRotation), SharedConfig.proxyRotationEnabled, true);
                     }
@@ -1037,11 +1093,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 }
             } else if (holder.getItemViewType() == VIEW_TYPE_TEXT_CHECK && payloads.contains(PAYLOAD_CHECKED_CHANGED)) {
                 TextCheckCell checkCell = (TextCheckCell) holder.itemView;
-                if (position == useProxyRow) {
-                    checkCell.setChecked(useProxySettings);
-                } else if (position == rotationRow) {
-                    checkCell.setChecked(SharedConfig.proxyRotationEnabled);
-                }
+                bindCheck(checkCell, position);
             } else {
                 super.onBindViewHolder(holder, position, payloads);
             }
@@ -1052,19 +1104,20 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             int viewType = holder.getItemViewType();
             if (viewType == VIEW_TYPE_TEXT_CHECK) {
                 TextCheckCell checkCell = (TextCheckCell) holder.itemView;
-                int position = holder.getAdapterPosition();
-                if (position == useProxyRow) {
-                    checkCell.setChecked(useProxySettings);
-                } else if (position == rotationRow) {
-                    checkCell.setChecked(SharedConfig.proxyRotationEnabled);
-                }
+                bindCheck(checkCell, holder.getAdapterPosition());
             }
+        }
+
+        private void bindCheck(TextCheckCell cell, int position) {
+            if (position == useProxyRow) cell.setChecked(useProxySettings);
+            else if (position == bypassRow) cell.setChecked(TgWsProxy.enabled());
+            else if (position == rotationRow) cell.setChecked(SharedConfig.proxyRotationEnabled);
         }
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int position = holder.getAdapterPosition();
-            return position == useProxyRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
+            return position == useProxyRow || position == bypassRow || position == rotationRow || position == proxyAddRow || position == deleteAllRow || position >= proxyStartRow && position < proxyEndRow;
         }
 
         @Override
@@ -1098,11 +1151,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                             new app.regram.proxy.ProxyDisableChipsView(mContext, getResourceProvider());
                     // Колбэк сети поднимает LaunchActivity по hasProxyDisableConditions(),
                     // поэтому первое включённое здесь условие надо зарегистрировать самим.
-                    chips.setOnChanged(() -> {
-                        if (app.regram.OpenExteraConfig.hasProxyDisableConditions()) {
-                            tw.nekomimi.nekogram.utils.ProxyUtil.registerNetworkCallback();
-                        }
-                    });
+                    chips.setOnChanged(tw.nekomimi.nekogram.utils.ProxyUtil::onProxyDisableConditionsChanged);
                     chips.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
                     view = chips;
                     break;
@@ -1128,6 +1177,8 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 return -3;
             } else if (position == useProxyRow) {
                 return -4;
+            } else if (position == bypassRow) {
+                return -12;
             } else if (position == connectionsHeaderRow) {
                 return -6;
             } else if (position == deleteAllRow) {
@@ -1151,7 +1202,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 return VIEW_TYPE_SHADOW;
             } else if (position == proxyAddRow || position == deleteAllRow) {
                 return VIEW_TYPE_TEXT_SETTING;
-            } else if (position == useProxyRow || position == rotationRow) {
+            } else if (position == useProxyRow || position == bypassRow || position == rotationRow) {
                 return VIEW_TYPE_TEXT_CHECK;
             } else if (position == connectionsHeaderRow) {
                 return VIEW_TYPE_HEADER;

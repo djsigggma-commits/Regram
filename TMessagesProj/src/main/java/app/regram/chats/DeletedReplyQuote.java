@@ -9,12 +9,15 @@ import com.radolyn.ayugram.database.entities.DeletedMessageFull;
 import com.radolyn.ayugram.messages.AyuMessagesController;
 import com.radolyn.ayugram.proprietary.AyuHistoryHook;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -123,8 +126,23 @@ public final class DeletedReplyQuote {
         CharSequence quoted = replyQuote != null ? replyQuote.getText() : source.messageText;
         String body = quoted == null ? "" : quoted.toString();
         String header = author.name;
-        String quote = header + "\n" + body;
         String reply = params.message != null ? params.message : params.caption;
+        MessagesController controller = MessagesController.getInstance(currentAccount);
+        int limit = params.message != null ? controller.getMaxMessageLength() : controller.getCaptionMaxLengthLimit();
+        int room = limit - header.length() - 1 - (TextUtils.isEmpty(reply) ? 0 : reply.length() + 1);
+        if (room < 0) {
+            params.replyToMsg = params.replyToTopMsg;
+            params.replyQuote = null;
+            return;
+        }
+        if (body.length() > room) {
+            int cut = room;
+            if (cut > 0 && Character.isHighSurrogate(body.charAt(cut - 1))) {
+                cut--;
+            }
+            body = body.substring(0, cut);
+        }
+        String quote = header + "\n" + body;
         String prefix = TextUtils.isEmpty(reply) ? quote : quote + "\n";
 
         if (params.entities == null) {
@@ -180,6 +198,27 @@ public final class DeletedReplyQuote {
             return 0;
         }
         return quote.length;
+    }
+
+    public static boolean hasQuote(MessageObject messageObject) {
+        return quoteLength(messageObject) > 0;
+    }
+
+    public static void findOriginalAsync(int currentAccount, MessageObject messageObject, Utilities.Callback<Integer> callback) {
+        if (callback == null) {
+            return;
+        }
+        AyuMessagesController.getIoQueue().postRunnable(() -> {
+            int id;
+            try {
+                id = findOriginal(currentAccount, messageObject);
+            } catch (Exception e) {
+                FileLog.e(e);
+                id = 0;
+            }
+            final int result = id;
+            AndroidUtilities.runOnUIThread(() -> callback.run(result));
+        });
     }
 
     public static int findOriginal(int currentAccount, MessageObject messageObject) {

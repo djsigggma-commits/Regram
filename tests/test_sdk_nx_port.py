@@ -419,7 +419,8 @@ def test_background_tasks_keep_the_java_runnable_path(sdk, monkeypatch):
         postRunnable=lambda *args: queued.append(args)))
     with sdk.client.hook_scope(3):
         result = sdk.client.run_on_queue(lambda: calls.append(sdk.client.get_hook_account()), delay=10)
-    assert result is queue and queued[0][0] is queue and queued[0][2] == 10
+    lifecycle = sys.modules['extera_utils.lifecycle']
+    assert isinstance(result, lifecycle.ManagedCallback) and hasattr(result, "cancel") and queued[0][0] is queue and queued[0][2] == 10
     queued[0][1]()
     assert calls == [3]
 
@@ -1109,14 +1110,69 @@ def test_hook_result_accepts_dict_and_stashes_extra_fields(sdk, loader):
     assert sdk.base.HookResult(resultOf=replacement).raw is replacement
 
 
+def test_1331_keeps_regram_controller_aliases_and_account_bounds(sdk, monkeypatch):
+    monkeypatch.setattr(sdk.client, '_max_accounts', 4)
+    with pytest.raises(ValueError):
+        sdk.client._resolve_account(-1)
+    with pytest.raises(ValueError):
+        sdk.client._resolve_account(4)
+    parts = []
+    monkeypatch.setattr(sdk.client, '_account_part', lambda account, getter: parts.append((account, getter)))
+    sdk.client.get_file_ref_controller(2)
+    sdk.client.get_stats_controller(1)
+    sdk.client.get_client(3).get_stats_controller()
+    assert parts == [(2, 'getFileRefController'), (1, 'getStatsController'), (3, 'getStatsController')]
+    for name in ('get_context', 'get_user_id', 'get_file_ref_controller', 'get_stats_controller'):
+        assert callable(getattr(sdk.client.AccountClient, name))
+
+
+def test_1331_keeps_legacy_bulletin_builder(sdk, monkeypatch):
+    from ui import bulletin
+    calls = []
+    java_bulletin = types.SimpleNamespace(show=lambda top: calls.append(('show', top)),
+                                        setDuration=lambda duration: calls.append(('duration', duration)))
+    factory = types.SimpleNamespace(createSimpleBulletin=lambda *args: java_bulletin)
+    monkeypatch.setattr(bulletin, '_factory', lambda fragment=None: factory)
+    monkeypatch.setattr(bulletin, '_raw_icon', lambda name: 7)
+    builder = bulletin.BulletinHelper.builder('kept').set_duration(900).set_icon(7)
+    assert builder.show(top=True) is builder
+    assert calls == [('duration', 900), ('show', True)]
+
+
+def test_1331_factory_accepts_legacy_positional_payload_and_callback_overrides(sdk):
+    bound = []
+    click = lambda: None
+    child = lambda: None
+    factory = sdk.settings.SimpleSettingFactory(create_view=lambda context: 'view',
+        bind_view=lambda view, item, divider: bound.append(item.object), on_click=click,
+        create_sub_fragment=child, link_alias='legacy')
+    assert factory.build_view('context', False, ('legacy',)) == 'view'
+    assert bound == [('legacy',)]
+    assert factory('value').on_click is click
+    assert factory().create_sub_fragment is child and factory().link_alias == 'legacy'
+    replacement = lambda: None
+    assert factory(on_click=replacement).on_click is replacement
+
+
+def test_1331_formatting_alias_keeps_new_falsy_mode_contract(sdk, monkeypatch):
+    formatting = load_module(monkeypatch, 'extera_utils.text_formatting')
+    assert formatting.parse_text('<b>x</b>', formatting='HTML')['message'] == 'x'
+    assert formatting.parse_raw('<b>x</b>', formatting='HTML')[0] == 'x'
+    assert formatting.parse_text('<b>x</b>', None) == {'message': '<b>x</b>', 'entities': []}
+    with pytest.raises(TypeError):
+        formatting.parse_raw('x', 'Markdown', formatting='HTML')
+
+
 def test_base_hook_binds_plugin_and_filters(sdk):
     """Эталонный SDK первым позиционным аргументом передаёт плагин: Java-хук
     читает handler.plugin, а фильтры — атрибуты before_filters/after_filters."""
     plugin = sdk.base.BasePlugin()
     handler = plugin._build_method_handler(sdk.base.BaseHook(plugin))
     assert handler.plugin is plugin
-    assert plugin._build_filters_json(handler, None, [1], [2]) == json.dumps(
-        {"before": [1], "after": [2]})
+    before = sdk.base.HookFilter.argument_is_null(0)
+    after = sdk.base.HookFilter.RESULT_IS_NULL
+    assert json.loads(plugin._build_filters_json(handler, None, [before], [after])) == {
+        "before": [before.to_dict()], "after": [after.to_dict()]}
 
 
 def test_positional_hook_filters_follow_decorated_phase(sdk):
@@ -1237,6 +1293,46 @@ def test_custom_sub_page_rows_keep_their_identity_across_rebuilds(sdk, loader, m
     after = json.loads(loader.get_settings_json('test_plugin'))
     assert [row['row_id'] for row in before] == [row['row_id'] for row in after]
     assert before[0]['row_id'] != before[1]['row_id']
+
+
+def test_release_settings_clears_views_and_callbacks(sdk, loader, monkeypatch):
+    import gc
+    import weakref
+
+    class FakeView:
+        pass
+
+    holder = [FakeView()]
+    view_ref = weakref.ref(holder[0])
+
+    def build():
+        items = [
+            sdk.settings.Text('Action', on_click=lambda v: None),
+            sdk.settings.Switch(key='enabled', text='Enabled', default=False, on_change=lambda v: None),
+        ]
+        if holder:
+            items.append(sdk.settings.Custom(view=holder.pop()))
+        return items
+
+    record = settings_record(sdk, loader, monkeypatch, [])
+    record.instance.create_settings = build
+    loader.get_settings_json('test_plugin')
+    assert record.click_callbacks
+    assert record.change_callbacks
+    assert record.custom_views
+
+    loader.release_settings('missing_plugin')
+    loader.release_settings('test_plugin')
+    gc.collect()
+    assert record.click_callbacks == {}
+    assert record.change_callbacks == {}
+    assert record.custom_views == {}
+    assert view_ref() is None
+
+    rebuilt = json.loads(loader.get_settings_json('test_plugin'))
+    assert len(rebuilt) == 2
+    assert record.click_callbacks
+    assert record.change_callbacks
 
 
 class _Callable:
@@ -1609,3 +1705,58 @@ def test_gated_java_import_names_the_missing_permission(loader):
     plain = ModuleNotFoundError("No module named 'org'", name='org')
     plain._exteraless_java_import = ('org.telegram.messenger', ('NoSuchThing',))
     assert loader._gated_java_import(plain) is None
+
+
+def test_adopted_code_owns_its_frames_and_nested_functions(loader):
+    namespace = {}
+    code = compile("def outer():\n    def inner():\n        import sys\n        return sys._getframe()\n"
+                   "    return inner\n", "<string>", "exec")
+    exec(code, namespace)
+    inner = namespace["outer"]()
+    assert loader._owner_of_frame(inner()) is None
+    loader.adopt_code(code, "p")
+    assert loader._owner_of_frame(inner()) == "p"
+    twin = compile("def outer():\n    def inner():\n        import sys\n        return sys._getframe()\n"
+                   "    return inner\n", "<string>", "exec")
+    other = {}
+    exec(twin, other)
+    assert loader._owner_of_frame(other["outer"]()()) is None
+    key = id(code)
+    del code, namespace, inner
+    import gc
+    gc.collect()
+    assert key not in loader._adopted_code
+
+
+def test_thread_owner_is_set_only_inside_marked_threads(loader, monkeypatch):
+    monkeypatch.setattr(loader, 'java_runtime_mark', lambda owner: contextlib.nullcontext())
+    assert loader.thread_owner() is None
+    with loader._thread_mark("p"):
+        assert loader.thread_owner() == "p"
+    assert loader.thread_owner() is None
+
+
+def test_fork_exec_is_refused_to_plugins(loader, monkeypatch):
+    import _posixsubprocess
+    calls = []
+    monkeypatch.setattr(_posixsubprocess, 'fork_exec', lambda *args: calls.append(args) or 7)
+    monkeypatch.setattr(loader, 'unsafe_mode', lambda: False)
+    monkeypatch.setattr(loader, 'log_denial', lambda *args: None)
+    monkeypatch.setattr(loader, 'plugin_frame_owner', lambda: None)
+    loader._install_process_guards()
+    assert _posixsubprocess.fork_exec(1) == 7
+    monkeypatch.setattr(loader, 'plugin_frame_owner', lambda: 'p')
+    with pytest.raises(PermissionError):
+        _posixsubprocess.fork_exec(1)
+    assert calls == [(1,)]
+
+
+def test_subinterpreters_are_refused_to_plugins(loader, monkeypatch):
+    interpreters = pytest.importorskip('_xxsubinterpreters')
+    monkeypatch.setattr(interpreters, 'create', lambda *args: 3)
+    monkeypatch.setattr(loader, 'unsafe_mode', lambda: False)
+    monkeypatch.setattr(loader, 'log_denial', lambda *args: None)
+    monkeypatch.setattr(loader, 'plugin_frame_owner', lambda: 'p')
+    loader._install_process_guards()
+    with pytest.raises(PermissionError):
+        interpreters.create()

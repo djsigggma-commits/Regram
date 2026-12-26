@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.Animatable;
 import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.view.MotionEvent;
@@ -15,6 +16,9 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Emoji;
+import org.telegram.messenger.ImageReceiver;
+import org.telegram.ui.Components.AnimatedEmojiDrawable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -202,14 +206,18 @@ final class EmojiPickOverlay extends View {
             islandRect.set(cx - wv * sc / 2f, cy - h * sc / 2f, cx + wv * sc / 2f, cy + h * sc / 2f);
             final float r = islandRect.height() / 2f;
             // glass: backdrop-hue tint + see-through white + light rim (matches the screen's glass)
-            fill.setColor(host.islandTint());
-            fill.setAlpha((int) (Color.alpha(host.islandTint()) * a));
-            c.drawRoundRect(islandRect, r, r, fill);
-            fill.setColor(0x33FFFFFF);
-            fill.setAlpha((int) (0x33 * a));
-            c.drawRoundRect(islandRect, r, r, fill);
-            // the Dark out rim, like every other glass button (Big group)
-            rim.draw(c, islandRect, r, RimTune.BIG, a);
+            if (QrGlass.isFlat()) {
+                QrGlass.applyFlatFill(fill, a);
+                c.drawRoundRect(islandRect, r, r, fill);
+            } else {
+                fill.setColor(host.islandTint());
+                fill.setAlpha((int) (Color.alpha(host.islandTint()) * a));
+                c.drawRoundRect(islandRect, r, r, fill);
+                fill.setColor(0x33FFFFFF);
+                fill.setAlpha((int) (0x33 * a));
+                c.drawRoundRect(islandRect, r, r, fill);
+                rim.draw(c, islandRect, r, RimTune.BIG, a);
+            }
             // items: slide together, grow in, shrink out
             c.save();
             c.clipRect(islandRect);
@@ -242,7 +250,23 @@ final class EmojiPickOverlay extends View {
             lastCutRect.set(islandRect);
             if (emojiView != null) emojiView.invalidate(); // the grid's fade follows the island's top
         }
-        if (animating || !items.isEmpty() || !picked.isEmpty()) postInvalidateOnAnimation();
+        if (animating || hasLiveItems()) postInvalidateOnAnimation();
+    }
+
+    private boolean hasLiveItems() {
+        for (int i = 0; i < items.size(); i++) {
+            final Drawable d = host.emojiFor(items.get(i).key);
+            if (d == null) continue;
+            if (d instanceof AnimatedEmojiDrawable) {
+                final ImageReceiver ir = ((AnimatedEmojiDrawable) d).getImageReceiver();
+                if (ir == null || !ir.hasBitmapImage() || ir.getLottieAnimation() != null || ir.getAnimation() != null) return true;
+            } else if (d instanceof Emoji.EmojiDrawable) {
+                if (!((Emoji.EmojiDrawable) d).isLoaded()) return true;
+            } else if (d instanceof Animatable && ((Animatable) d).isRunning()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // selection per key: {target(0/1), from, startTime, number, prevNumber, numberChangeTime}

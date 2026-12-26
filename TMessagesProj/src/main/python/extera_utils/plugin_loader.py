@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import types
+import weakref
 from collections import namedtuple
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional
@@ -67,7 +68,7 @@ __all__ = [
     "call_app_event",
     "call_send_message_hook", "call_pre_request_hook", "call_post_request_hook",
     "call_update_hook", "call_updates_hook",
-    "get_settings_json", "notify_setting_changed", "invalidate_settings_mirror",
+    "get_settings_json", "release_settings", "notify_setting_changed", "invalidate_settings_mirror",
     "dispatch_setting_click",
     "is_loaded", "plugins", "PluginRecord", "start_dev_server",
     "plugin_context", "current_plugin_id",
@@ -170,7 +171,7 @@ def owner_of_function(fn) -> Optional[str]:
         owner = _resolve_owner(path)
     except Exception:
         owner = None
-    _path_owner_cache[path] = owner
+    _cache_path_owner(path, owner)
     return owner
 
 
@@ -205,6 +206,11 @@ def _ensure_plugins_dir_on_path() -> None:
     plugins_dir = _plugins_dir_path()
     if plugins_dir and plugins_dir not in sys.path:
         sys.path.append(plugins_dir)
+    try:
+        from . import audit_gate
+        audit_gate._runtime_paths()
+    except Exception:
+        pass
 
 
 _plugins_dir_cached: Optional[str] = None
@@ -322,6 +328,13 @@ if _OUT_OF_SYNC:  # набор разошёлся с metadata_parser/PluginPermi
 # плагин переписать не может.
 _owner_files: Dict[str, str] = {}
 _path_owner_cache: Dict[str, Optional[str]] = {}
+_PATH_OWNER_CACHE_LIMIT = 4096
+
+
+def _cache_path_owner(path: str, owner: Optional[str]) -> None:
+    if len(_path_owner_cache) >= _PATH_OWNER_CACHE_LIMIT:
+        _path_owner_cache.clear()
+    _path_owner_cache[path] = owner
 
 # Каталоги Elyx: <plugins_dir>/.elyx_extracted/<id>/<sha>/ и
 # <plugins_dir>/elyx_local_libs/<id>/<wheel>/ (elyx_runtime/archive.py:38,39).
@@ -435,6 +448,8 @@ def _deny_internal_import(name, fromlist=()) -> None:
 _JAVA_CLASS_RULES = {
     "org.telegram.messenger.SendMessagesHelper": "messages.send",
     "org.telegram.messenger.MessagesStorage": "messages.read",
+    "com.radolyn.ayugram.database.": "messages.read",
+    "com.radolyn.ayugram.messages.": "messages.read",
     "org.telegram.tgnet.ConnectionsManager": ("messages.read", "messages.send"),
     "android.content.ContentResolver": "files",
     "android.provider.MediaStore": "files",
@@ -448,12 +463,14 @@ _JAVA_CLASS_RULES = {
     "dalvik.system.PathClassLoader": "hooks",
     "dalvik.system.InMemoryDexClassLoader": "hooks",
     "dalvik.system.BaseDexClassLoader": "hooks",
+    "org.mvel2.": "hooks",
     "java.net.DatagramSocket": PERM_NETWORK,
     "java.net.MulticastSocket": PERM_NETWORK,
     "java.net.ServerSocket": PERM_NETWORK,
     "java.nio.channels.SocketChannel": PERM_NETWORK,
     "java.nio.channels.DatagramChannel": PERM_NETWORK,
     "java.nio.channels.ServerSocketChannel": PERM_NETWORK,
+    "android.system.Os": "hooks",
 }
 
 #: Java-классы, которые плагину не отдаются ни при каком разрешении.
@@ -478,23 +495,36 @@ _JAVA_CLASS_DENIED = frozenset({
     "app.regram.plugins.menus.MenusController",
     "java.lang.ProcessBuilder",
     "java.lang.Process",
+    "java.lang.ProcessImpl",
+    "java.lang.UNIXProcess",
 })
 
 _DENIED_CLASS_PACKAGES = frozenset(
     name.rpartition(".")[0] for name in _JAVA_CLASS_DENIED)
 
+_JAVA_CLASS_DENIED_PREFIXES = ("libcore.io.", "sun.nio.fs.")
+
+
+def _is_denied_java_class(name) -> bool:
+    return name in _JAVA_CLASS_DENIED or (type(name) is str
+                                          and name.startswith(_JAVA_CLASS_DENIED_PREFIXES))
+
+
+def _is_denied_java_package(name) -> bool:
+    return name in _DENIED_CLASS_PACKAGES or (name + ".").startswith(_JAVA_CLASS_DENIED_PREFIXES)
+
 
 def _deny_denied_java_class(name, fromlist=()) -> None:
     if type(name) is not str:
         return
-    if name not in _JAVA_CLASS_DENIED and name not in _DENIED_CLASS_PACKAGES:
+    if not _is_denied_java_class(name) and not _is_denied_java_package(name):
         return
     candidates = [name]
     if fromlist:
         candidates.extend(f"{name}.{item}" for item in fromlist
                           if isinstance(item, str) and item != "*")
     for candidate in candidates:
-        if candidate not in _JAVA_CLASS_DENIED:
+        if not _is_denied_java_class(candidate):
             continue
         if unsafe_mode() or _engine_lookup():
             return
@@ -545,7 +575,7 @@ def plain_java_class(name) -> bool:
         return False
     if name in _plain_java_classes:
         return True
-    if name in _JAVA_CLASS_DENIED or java_class_permission(name) is not None:
+    if _is_denied_java_class(name) or java_class_permission(name) is not None:
         return False
     from .class_aliases import is_plain
     if not is_plain(name):
@@ -604,7 +634,7 @@ def guard_java_class(name):
     """
     if unsafe_mode() or _engine_lookup():
         return True
-    if name in _JAVA_CLASS_DENIED:
+    if _is_denied_java_class(name):
         pid = plugin_frame_owner()
         if pid is not None:
             _log_once(f"{pid}|jclass|{name}",
@@ -671,7 +701,7 @@ def _reflection_verdict_uncached(name):
         name = resolve(name)
     except Exception:
         pass
-    if name in _JAVA_CLASS_DENIED:
+    if _is_denied_java_class(name):
         return "deny"
     if name in _UNSAFE_CLASSES:
         return "native"
@@ -790,6 +820,22 @@ def _register_owner(path: str, plugin_id: str) -> None:
     _drop_owner_cache(full, True)
 
 
+def _evict_owned_modules(plugin_id: str) -> None:
+    owned = {path for path, owner in list(_owner_files.items()) if owner == plugin_id}
+    if not owned:
+        return
+    for key, module in list(sys.modules.items()):
+        path = getattr(module, "__file__", None)
+        if not isinstance(path, str) or not path:
+            continue
+        try:
+            full = os.path.normcase(os.path.abspath(path))
+        except Exception:
+            continue
+        if full in owned:
+            sys.modules.pop(key, None)
+
+
 def _forget_owner(path: str) -> None:
     full = os.path.normcase(os.path.abspath(path))
     _owner_files.pop(full, None)
@@ -851,19 +897,65 @@ def plugin_files(plugin_id: str):
     return out
 
 
+_adopted_code = {}
+_ADOPTED_CODE_MAX = 20000
+
+
+def adopt_code(code, plugin_id: str) -> None:
+    pending = [code]
+    while pending:
+        current = pending.pop()
+        if type(current) is not types.CodeType:
+            continue
+        key = id(current)
+        if key in _adopted_code or len(_adopted_code) >= _ADOPTED_CODE_MAX:
+            continue
+        try:
+            ref = weakref.ref(current, lambda _, key=key: _adopted_code.pop(key, None))
+        except TypeError:
+            continue
+        _adopted_code[key] = (ref, plugin_id)
+        pending.extend(current.co_consts)
+
+
+def _adopted_owner(code) -> Optional[str]:
+    entry = _adopted_code.get(id(code))
+    if entry is None or entry[0]() is not code:
+        return None
+    return entry[1]
+
+
 def _owner_of_frame(frame) -> Optional[str]:
     """id плагина, чей файл исполняется в кадре, или None (SDK / чужой код)."""
     path = frame.f_code.co_filename
     if not path or path.startswith("<"):  # <string>, <frozen importlib._bootstrap>
-        return None
+        return _adopted_owner(frame.f_code) if _adopted_code else None
     if path in _path_owner_cache:
-        return _path_owner_cache[path]
-    try:
-        owner = _resolve_owner(path)
-    except Exception:
-        owner = None
-    _path_owner_cache[path] = owner
+        owner = _path_owner_cache[path]
+    else:
+        try:
+            owner = _resolve_owner(path)
+        except Exception:
+            owner = None
+        _cache_path_owner(path, owner)
+    if owner is None and _adopted_code:
+        return _adopted_owner(frame.f_code)
     return owner
+
+
+def thread_owner() -> Optional[str]:
+    return getattr(_context_state, "thread_owner", None)
+
+
+@contextlib.contextmanager
+def _thread_mark(owner: str):
+    previous = getattr(_context_state, "thread_owner", None)
+    _context_state.thread_owner = owner
+    try:
+        with java_runtime_mark(owner):
+            yield
+    finally:
+        _context_state.thread_owner = previous
 
 
 def _frame_is_machinery(frame) -> bool:
@@ -930,6 +1022,30 @@ _RANKED_PERMISSIONS = ("hooks", "native", "files", "network", "messages.send",
                        "messages.read", "settings")
 
 
+_TRUST_SCORE_TTL = 1.0
+_trust_score_cache: Dict[str, tuple] = {}
+
+
+def invalidate_permission_cache(plugin_id: Optional[str] = None) -> None:
+    if plugin_id is None:
+        _trust_score_cache.clear()
+    else:
+        _trust_score_cache.pop(plugin_id, None)
+
+
+def _trust_score(java, owner: str) -> int:
+    now = time.monotonic()
+    cached = _trust_score_cache.get(owner)
+    if cached is not None and now - cached[1] < _TRUST_SCORE_TTL:
+        return cached[0]
+    try:
+        score = sum(1 for perm in _RANKED_PERMISSIONS if java.hasPermission(owner, perm))
+    except Exception:
+        return 0
+    _trust_score_cache[owner] = (score, now)
+    return score
+
+
 def _least_trusted(owners):
     java = _permissions()
     if java is None:
@@ -937,10 +1053,7 @@ def _least_trusted(owners):
     best = owners[0]
     best_score = None
     for owner in owners:
-        try:
-            score = sum(1 for perm in _RANKED_PERMISSIONS if java.hasPermission(owner, perm))
-        except Exception:
-            score = 0
+        score = _trust_score(java, owner)
         if best_score is None or score < best_score:
             best, best_score = owner, score
     return best
@@ -1110,6 +1223,40 @@ def _guard_import(name: str, fromlist=()) -> None:
         return
 
 
+class _DebugpyFallbackLoader:
+    _is_fallback_shim = True
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        module._exteraless_shim = True
+        name = module.__name__
+        if name == "debugpy":
+            def _unavailable(*args, **kwargs):
+                raise RuntimeError("debugpy is not installed")
+            module.listen = _unavailable
+            module.connect = _unavailable
+            module.wait_for_client = _unavailable
+            module.breakpoint = lambda *args, **kwargs: None
+            module.is_client_connected = lambda: False
+        elif name == "debugpy.adapter.sessions":
+            module.get = lambda *args, **kwargs: None
+
+
+class _DebugpyFallbackFinder:
+    _PACKAGES = frozenset(("debugpy", "debugpy.adapter"))
+    _MODULES = frozenset(("debugpy.adapter.sessions",))
+    _LOADER = _DebugpyFallbackLoader()
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in self._PACKAGES:
+            return importlib.util.spec_from_loader(fullname, self._LOADER, is_package=True)
+        if fullname in self._MODULES:
+            return importlib.util.spec_from_loader(fullname, self._LOADER, is_package=False)
+        return None
+
+
 class _PermissionFinder:
     """sys.meta_path-финдер: замечает импорт ещё не загруженных модулей.
 
@@ -1221,7 +1368,7 @@ def _plain_import(name) -> bool:
     if plain is None:
         root = name.partition(".")[0]
         plain = (name not in _INTERNAL_MODULES and name not in _INTERNAL_PARENTS
-                 and name not in _JAVA_CLASS_DENIED and name not in _DENIED_CLASS_PACKAGES
+                 and not _is_denied_java_class(name) and not _is_denied_java_package(name)
                  and root not in _GATED_ROOTS and root not in _JAVA_ROOTS)
         if len(_plain_imports) < 4096:
             _plain_imports[name] = plain
@@ -1294,7 +1441,7 @@ def _cacheable_java_import(module, name, fromlist) -> bool:
         if not isinstance(item, str) or item == "*":
             return False
         full = f"{name}.{item}"
-        if full in _JAVA_CLASS_DENIED or java_class_permission(full) is not None:
+        if _is_denied_java_class(full) or java_class_permission(full) is not None:
             return False
     return True
 
@@ -1382,6 +1529,48 @@ def _install_fd_guards() -> None:
         print(f"[regram:plugin_loader] fd guards failed: {e}", file=sys.stderr)
 
 
+_NEVER_FOR_PLUGINS = (
+    ("_posixsubprocess", "fork_exec", "start a subprocess"),
+    ("_xxsubinterpreters", "create", "start another interpreter"),
+)
+
+
+def _never_for_plugins(module_name, name, original, what):
+    def guarded(*args, **kwargs):
+        pid = plugin_frame_owner() or thread_owner()
+        if pid is not None and not unsafe_mode():
+            log_denial(pid, f"{module_name}.{name}", what)
+            raise PermissionError(
+                f"plugin {pid!r} cannot {what}: this is never available to "
+                f"plugins ({module_name}.{name})")
+        return original(*args, **kwargs)
+
+    guarded._exteraless_sandbox = True
+    guarded.__name__ = name
+    return guarded
+
+
+def _install_process_guards() -> None:
+    for module_name, name, what in _NEVER_FOR_PLUGINS:
+        try:
+            module = (_original_import_module or importlib.import_module)(module_name)
+        except Exception:
+            continue
+        try:
+            original = getattr(module, name, None)
+            if original is None or getattr(original, "_exteraless_sandbox", False):
+                continue
+            guarded = _never_for_plugins(module_name, name, original, what)
+            setattr(module, name, guarded)
+            if module_name == "_posixsubprocess":
+                subprocess = sys.modules.get("subprocess")
+                if subprocess is not None and getattr(subprocess, "_fork_exec", None) is original:
+                    subprocess._fork_exec = guarded
+        except Exception as e:
+            print(f"[exteraless:plugin_loader] {module_name}.{name} guard failed: {e}",
+                  file=sys.stderr)
+
+
 def owner_of_object(obj) -> Optional[str]:
     """Владелец функции, метода или класса — по файлу его кода."""
     for candidate in (obj, getattr(obj, "__func__", None), getattr(obj, "run", None)):
@@ -1424,7 +1613,7 @@ def _install_thread_marking() -> None:
                 owner = None
             if owner is None:
                 return original_run(self)
-            with java_runtime_mark(owner):
+            with _thread_mark(owner):
                 return original_run(self)
 
         run._regram_marked = True
@@ -1468,7 +1657,7 @@ def _install_raw_thread_marking() -> None:
             target = function
             if owner is not None:
                 def target(*a, **k):
-                    with java_runtime_mark(owner):
+                    with _thread_mark(owner):
                         return function(*a, **k)
             if kwargs is None:
                 return original(target, args, *rest)
@@ -1484,13 +1673,18 @@ def _install_raw_thread_marking() -> None:
         print(f"[exteraless:plugin_loader] raw thread marking failed: {e}", file=sys.stderr)
 
 
-_MESSAGE_DATABASES = ("cache4.db",)
-
-
-def java_path_permission(plugin_id, path):
+def java_path_permission(plugin_id, path, write=False):
     if not plugin_id or not path:
         return None
     text = str(path)
+    if write:
+        try:
+            from .audit_gate import _is_runtime_file, _protected_reason
+            reason = _protected_reason(plugin_id, text)
+            if reason is not None and (reason != "app settings and databases" or _is_runtime_file(text)):
+                return PERM_HOOKS
+        except Exception:
+            pass
     try:
         from file_utils import _is_own_path
         if _is_own_path(plugin_id, text):
@@ -1504,14 +1698,12 @@ def java_path_permission(plugin_id, path):
     except Exception:
         pass
     try:
-        from .audit_gate import is_session_credential_path
-        if is_session_credential_path(text):
-            return PERM_HOOKS
+        from .audit_gate import protected_permission
+        protected = protected_permission(text)
+        if protected is not None:
+            return protected
     except Exception:
         pass
-    name = os.path.basename(text)
-    if any(name.startswith(db) for db in _MESSAGE_DATABASES):
-        return PERM_MESSAGES_READ
     return PERM_FILES
 
 
@@ -2225,8 +2417,16 @@ def _callable_interface_proxy(interface, fn):
             exec_body=lambda namespace: namespace.update({name: forward}))
         _CALLABLE_INTERFACE_PROXIES[key] = proxy_class
     proxy = proxy_class()
-    proxy._regram_callable = fn
+    proxy._regram_callable = _owned_callable(fn)
     return proxy
+
+
+def _owned_callable(fn):
+    try:
+        from . import lifecycle
+        return lifecycle.owned(fn)
+    except Exception:
+        return fn
 
 
 def _interface_call_fallback(cls, fn):
@@ -2403,6 +2603,7 @@ def _install_sandbox() -> None:
             _original_open = builtins.open
             builtins.open = _sandboxed_open
         _install_fd_guards()
+        _install_process_guards()
         # Audit hook (PEP 578) — принуждение уровня действия. Врапперы выше
         # остаются: они дают внятный текст ошибки в точке импорта, а гейт
         # ловит то, что мимо них проходит (sys.modules, importlib изнутри C).
@@ -2428,6 +2629,8 @@ def _install_sandbox() -> None:
             # оказаться перед нами — это безопасно, для не-ElyxPlugins имён он
             # возвращает None и передаёт очередь дальше.
             sys.meta_path.insert(0, _PermissionFinder())
+        if not any(isinstance(finder, _DebugpyFallbackFinder) for finder in sys.meta_path):
+            sys.meta_path.append(_DebugpyFallbackFinder())
     except Exception as e:
         print(f"[regram:plugin_loader] sandbox install failed: {e}",
               file=sys.stderr)
@@ -2882,6 +3085,10 @@ def load_plugin(path: str, plugin_id: str) -> str:
                 setattr(instance, key, meta.get(key))
             except Exception:
                 continue
+        try:
+            instance.min_version = _min_version_of(meta)
+        except Exception:
+            pass
         plugins[plugin_id] = PluginRecord(module=module, instance=instance, path=path,
                                           module_name=module_name)
         clock.lap("instantiate")
@@ -3005,6 +3212,11 @@ def _unload_record(plugin_id: str, quiet: bool, clock=None):
             name = getattr(record, "module_name", None)
             if name:
                 sys.modules.pop(name, None)
+                prefix = name + "."
+                for module_name in [key for key in list(sys.modules) if key.startswith(prefix)]:
+                    sys.modules.pop(module_name, None)
+        _evict_owned_modules(plugin_id)
+        invalidate_permission_cache(plugin_id)
         if getattr(record, "path", None):
             _forget_owner(record.path)
         if clock is not None:
@@ -3017,6 +3229,7 @@ def _unload_record(plugin_id: str, quiet: bool, clock=None):
         if clock is not None:
             clock.lap("forget classes")
         record.click_callbacks.clear()
+        record.change_callbacks.clear()
         record.custom_views.clear()
 
 
@@ -3123,7 +3336,22 @@ def _strategy_of(result) -> str:
     return strategy if strategy in _VALID_STRATEGIES else HookStrategy.DEFAULT
 
 
-def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None):
+def _min_version_of(meta) -> str:
+    min_version = meta.get("min_version")
+    if min_version:
+        return str(min_version)
+    app_version = meta.get("app_version")
+    if isinstance(app_version, str):
+        app_version = app_version.strip()
+        if app_version.startswith(">=") and "," not in app_version and "<" not in app_version[2:]:
+            return app_version[2:].strip()
+    return ""
+
+
+_PostRequestDispatchResult = namedtuple("_PostRequestDispatchResult", ("strategy", "value", "error"))
+
+
+def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None, error_field=None):
     """Вызвать хук в scope аккаунта и вернуть стратегию.
 
     PermissionError гасится здесь: движок трактует исключение из хука как
@@ -3147,6 +3375,11 @@ def _dispatch_hook(plugin_id: str, account: int, fn, *args, result_field=None):
                 value = _hook_field(result, result_field)
                 if value is None:
                     value = _hook_field(result, "result")
+            if error_field is not None:
+                error = None
+                if strategy in (HookStrategy.MODIFY, HookStrategy.MODIFY_FINAL):
+                    error = _hook_field(result, error_field)
+                return _PostRequestDispatchResult(strategy, value, error)
             return _HookDispatchResult(strategy, value)
     except PermissionError as e:
         _log_permission_error(plugin_id, e)
@@ -3187,7 +3420,8 @@ def call_post_request_hook(plugin_id: str, account: int, request_name: str,
     if not _hook_implemented(instance, "post_request_hook"):
         return None
     return _dispatch_hook(plugin_id, account,
-                          instance.post_request_hook, request_name, account, response, error, result_field="response")
+                          instance.post_request_hook, request_name, account, response, error,
+                          result_field="response", error_field="error")
 
 
 def call_update_hook(plugin_id: str, account: int, update_name: str, update) -> Any:
@@ -3317,6 +3551,32 @@ def _register_long_click(item, record: PluginRecord, ident: str) -> Optional[str
 def _attach_callbacks(data: dict, item, record: PluginRecord, ident: str) -> None:
     _put(data, "callback_id", _register_callbacks(item, record, ident))
     _put(data, "long_callback_id", _register_long_click(item, record, ident))
+
+
+def _factory_callback(factory, name: str, plugin, setting):
+    def callback(view=None):
+        handler = getattr(factory, name, None)
+        if handler is None:
+            return None
+        args = getattr(setting, "factory_args", None)
+        return ui_settings._call_with_prefix(
+            handler, (plugin, factory.make_item(plugin, setting, args), view))
+    return callback
+
+
+def _attach_factory_callbacks(data: dict, item, record: PluginRecord, ident: str) -> None:
+    factory = getattr(item, "factory", None)
+    if not isinstance(factory, ui_settings.SimpleSettingFactory):
+        return
+    plugin = record.instance
+    if getattr(item, "on_click", None) is None and factory.on_click is not None:
+        callback_id = _ident_hash("cb_", ident)
+        record.click_callbacks[callback_id] = _factory_callback(factory, "on_click", plugin, item)
+        data["callback_id"] = callback_id
+    if getattr(item, "on_long_click", None) is None and factory.on_long_click is not None:
+        callback_id = _ident_hash("lc_", ident)
+        record.click_callbacks[callback_id] = _factory_callback(factory, "on_long_click", plugin, item)
+        data["long_callback_id"] = callback_id
 
 
 def _java_setting_kind(item) -> Optional[str]:
@@ -3538,6 +3798,7 @@ def _serialize_setting_data(item, record: PluginRecord, ident: str) -> Optional[
         record.custom_views[view_id] = item
         data = {"type": "custom", "view_id": view_id}
         _attach_callbacks(data, item, record, ident)
+        _attach_factory_callbacks(data, item, record, ident)
         if item.create_sub_fragment is not None:
             try:
                 sub_items = item.create_sub_fragment()
@@ -3622,6 +3883,16 @@ def get_settings_json(plugin_id: str) -> str:
     return result
 
 
+def release_settings(plugin_id: str) -> None:
+    record = plugins.get(plugin_id)
+    if record is None:
+        return None
+    record.click_callbacks.clear()
+    record.change_callbacks.clear()
+    record.custom_views.clear()
+    return None
+
+
 # Settings callbacks
 
 def _takes_positional_arg(fn) -> bool:
@@ -3644,6 +3915,14 @@ def _call_with_optional_arg(fn, arg):
         fn()
 
 
+def _deferred_owner_mark(fn, plugin_id):
+    try:
+        from . import lifecycle
+        return lifecycle.owner_mark(fn, plugin_id)
+    except Exception:
+        return contextlib.nullcontext()
+
+
 def notify_setting_changed(plugin_id: str, key: str, json_value: str) -> None:
     """Persist a changed setting (no UI reload) and invoke its on_change callback."""
     record = plugins.get(plugin_id)
@@ -3657,7 +3936,8 @@ def notify_setting_changed(plugin_id: str, key: str, json_value: str) -> None:
     callback = record.change_callbacks.get(key)
     if callback is not None:
         try:
-            _call_with_optional_arg(callback, value)
+            with _deferred_owner_mark(callback, plugin_id):
+                _call_with_optional_arg(callback, value)
         except PermissionError as e:  # отказ разрешения — не поломка плагина
             _log_permission_error(plugin_id, e)
     return None
@@ -3686,13 +3966,14 @@ def dispatch_setting_click(plugin_id: str, callback_id: str, view=None) -> None:
     callback = record.click_callbacks.get(callback_id)
     if callback is not None:
         try:
-            _call_with_optional_arg(callback, view)
+            with _deferred_owner_mark(callback, plugin_id):
+                _call_with_optional_arg(callback, view)
         except PermissionError as e:  # отказ разрешения — не поломка плагина
             _log_permission_error(plugin_id, e)
     return None
 
 
-def _build_custom_view(item, context):
+def _build_custom_view(item, context, plugin=None):
     """Готовая Android-вьюха элемента Custom или None.
 
     Три источника, в порядке того, как это пишут плагины: явная вьюха
@@ -3716,6 +3997,9 @@ def _build_custom_view(item, context):
                                   getattr(item, "create_sub_fragment", None),
                                   getattr(item, "on_long_click", None),
                                   getattr(item, "link_alias", None))
+    if isinstance(factory, ui_settings.SimpleSettingFactory):
+        return factory.build_view(context, False, plugin=plugin, setting=item,
+                                  args=getattr(item, "factory_args", None))
     build = getattr(factory, "build_view", None)
     if callable(build):
         return build(context, False)
@@ -3750,7 +4034,7 @@ def get_custom_setting_view(plugin_id: str, view_id: str, context=None):
         return None
     try:
         with plugin_context(plugin_id):
-            return _build_custom_view(item, context)
+            return _build_custom_view(item, context, record.instance)
     except PermissionError as e:
         _log_permission_error(plugin_id, e)
     except Exception as e:

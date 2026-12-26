@@ -7,6 +7,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.view.View;
 
@@ -22,6 +24,7 @@ import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.URLSpanNoUnderline;
 import org.telegram.ui.DocumentSelectActivity;
 
 import java.io.File;
@@ -46,11 +49,8 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
     private int baseRemixRow;
     private int basePacksDividerRow;
 
-    private int enableHeaderRow;
-    private int enableRow;
-    private int enableDividerRow;
-
     private int packsHeaderRow;
+    private int enableRow;
     private int packsStartRow;
     private int packsEndRow;
     private int installRow;
@@ -83,17 +83,14 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
         // В exteraGram активен ровно один встроенный набор: первый id "base.*" в iconPacksLayout,
         // по умолчанию "base.default". У нас выбор лежит в NaConfig.iconReplacements
         // (0/1/2), см. BaseIconPacks — отдельного ключа под это заводить не стали.
-        basePacksHeaderRow = addRow("iconPacksBase");
+        basePacksHeaderRow = addRow("basePacksHeader");
         baseDefaultRow = addRow("iconPackBaseDefault");
         baseSolarRow = addRow("iconPackBaseSolar");
         baseRemixRow = addRow("iconPackBaseRemix");
         basePacksDividerRow = addRow();
 
-        enableHeaderRow = addRow("iconPacksHeader");
-        enableRow = addRow("iconPacksEnabled");
-        enableDividerRow = addRow();
-
-        packsHeaderRow = addRow("iconPacksList");
+        packsHeaderRow = addRow("packsHeader");
+        enableRow = addRow("IconPackEnable", "iconPacksEnabled");
         if (packs.isEmpty()) {
             packsStartRow = -1;
             packsEndRow = -1;
@@ -102,8 +99,8 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
             rowCount += packs.size();
             packsEndRow = rowCount;
         }
-        installRow = addRow("iconPacksInstall");
-        createRow = addRow("iconPacksCreate");
+        installRow = addRow("IconPackInstall", "iconPacksInstall");
+        createRow = addRow("IconPackCreate", "iconPacksCreate");
         packsDividerRow = addRow();
 
         if (IconPacksConfig.isEditing()) {
@@ -117,6 +114,21 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
     @Override
     protected String getActionBarTitle() {
         return getString(R.string.IconPacks);
+    }
+
+    @Override
+    public int getSearchGuid() {
+        return 33000;
+    }
+
+    @Override
+    public int getSearchIcon() {
+        return R.drawable.msg_sticker;
+    }
+
+    @Override
+    public String getSearchPrefix() {
+        return "IconPacks";
     }
 
     @Override
@@ -491,9 +503,7 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
                 case TYPE_HEADER: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
                     if (position == basePacksHeaderRow) {
-                        cell.setText(getString(R.string.IconReplacements));
-                    } else if (position == enableHeaderRow) {
-                        cell.setText(getString(R.string.IconPacks));
+                        cell.setText(getString(R.string.IconPacksBuiltInHeader));
                     } else if (position == packsHeaderRow) {
                         cell.setText(getString(R.string.IconPackInstalledHeader));
                     }
@@ -503,7 +513,7 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
                     TextCheckCell cell = (TextCheckCell) holder.itemView;
                     if (position == enableRow) {
                         cell.setTextAndCheck(getString(R.string.IconPackEnable),
-                                IconPacksConfig.enabled.Bool(), false);
+                                IconPacksConfig.enabled.Bool(), true);
                     } else if (packsStartRow != -1 && position >= packsStartRow && position < packsEndRow) {
                         IconPack pack = packs.get(position - packsStartRow);
                         cell.setTextAndValueAndCheck(pack.getName(), buildPackSubtitle(pack),
@@ -536,14 +546,15 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
                 }
                 case TYPE_INFO_PRIVACY: {
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
-                    if (position == enableDividerRow) {
-                        cell.setText(getString(R.string.IconPacksInfo));
+                    if (position == basePacksDividerRow) {
+                        cell.setText(buildBasePacksCredits());
                         cell.setBackground(Theme.getThemedDrawable(mContext,
                                 R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow));
                     } else if (position == packsDividerRow) {
                         cell.setText(getString(R.string.IconPacksHint));
                         cell.setBackground(Theme.getThemedDrawable(mContext,
-                                R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow));
+                                editingRow == -1 ? R.drawable.greydivider_bottom : R.drawable.greydivider,
+                                Theme.key_windowBackgroundGrayShadow));
                     }
                     break;
                 }
@@ -552,13 +563,11 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
 
         @Override
         public int getItemViewType(int position) {
-            if (position == basePacksHeaderRow || position == enableHeaderRow || position == packsHeaderRow) {
+            if (position == basePacksHeaderRow || position == packsHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == baseDefaultRow || position == baseSolarRow || position == baseRemixRow) {
                 return TYPE_RADIO;
-            } else if (position == basePacksDividerRow) {
-                return TYPE_SHADOW;
-            } else if (position == enableDividerRow || position == packsDividerRow) {
+            } else if (position == basePacksDividerRow || position == packsDividerRow) {
                 return TYPE_INFO_PRIVACY;
             } else if (position == installRow || position == createRow
                     || (editingRow != -1 && position == editingRow)) {
@@ -567,6 +576,23 @@ public class IconPacksActivity extends BaseNekoSettingsActivity {
                 return TYPE_SHADOW;
             }
             return TYPE_CHECK;
+        }
+    }
+
+    private static CharSequence buildBasePacksCredits() {
+        String text = getString(R.string.IconPacksBaseCredits);
+        SpannableStringBuilder sb = new SpannableStringBuilder(text);
+        linkify(sb, text, "Solar Icon Set", "https://github.com/480-Design/Solar-Icon-Set");
+        linkify(sb, text, "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
+        linkify(sb, text, "Remix Icon", "https://github.com/Remix-Design/RemixIcon");
+        linkify(sb, text, "Apache 2.0", "https://www.apache.org/licenses/LICENSE-2.0");
+        return sb;
+    }
+
+    private static void linkify(SpannableStringBuilder sb, String text, String label, String url) {
+        int start = text.indexOf(label);
+        if (start >= 0) {
+            sb.setSpan(new URLSpanNoUnderline(url), start, start + label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 

@@ -1081,7 +1081,7 @@ public class CropView extends FrameLayout implements CropAreaView.AreaViewListen
                         bw = b.getHeight();
                         bh = b.getWidth();
                     }
-                    if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT) {
+                    if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT || entity.type == VideoEditedInfo.MediaEntity.TYPE_CAPTION) {
                         entity.width = entity.width * w / canvasBitmap.getWidth() * scale * stateScale;
                         entity.height = entity.height * h / canvasBitmap.getHeight() * scale * stateScale;
                     } else {
@@ -1282,7 +1282,7 @@ public class CropView extends FrameLayout implements CropAreaView.AreaViewListen
     }
 
     public void showAspectRatioDialog() {
-        if (state == null) {
+        if (state == null || !freeform) {
             return;
         }
         /*if (areaView.getLockAspectRatio() > 0) {

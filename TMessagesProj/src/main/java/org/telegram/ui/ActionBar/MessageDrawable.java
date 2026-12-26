@@ -1,5 +1,8 @@
 package org.telegram.ui.ActionBar;
 
+import app.regram.appearance.BubbleShape;
+import app.regram.chats.ChatTools;
+
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -23,7 +26,7 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.blur3.utils.NinePatchBuilder;
 
 import java.nio.ByteBuffer;
@@ -109,6 +112,11 @@ public class MessageDrawable extends Drawable {
 
     public MessageDrawable(int type, boolean out, boolean selected) {
         this(type, out, selected, null);
+    }
+
+    /** TYPE_MEDIA bubbles have no tail inset: the body spans the bounds minus the padding on both sides */
+    public boolean isMediaType() {
+        return currentType == TYPE_MEDIA;
     }
 
     public MessageDrawable(int type, boolean out, boolean selected, Theme.ResourcesProvider resourcesProvider) {
@@ -265,7 +273,6 @@ public class MessageDrawable extends Drawable {
                     if (currentType != TYPE_PREVIEW) {
                         motionBackground[num].setPostInvalidateParent(true);
                     }
-                    motionBackground[num].setRoundRadius(dp(1));
                 }
                 motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3, crosfadeFromBitmap);
                 crosfadeFromBitmapShader.setLocalMatrix(matrix);
@@ -285,7 +292,6 @@ public class MessageDrawable extends Drawable {
                     if (currentType != TYPE_PREVIEW) {
                         motionBackground[num].setPostInvalidateParent(true);
                     }
-                    motionBackground[num].setRoundRadius(dp(1));
                 }
                 motionBackground[num].setColors(color, gradientColor1, gradientColor2, gradientColor3);
                 gradientShader = motionBackground[num].getBitmapShader();
@@ -352,6 +358,29 @@ public class MessageDrawable extends Drawable {
         return shadowDrawable;
     }
 
+    private ChatTools.Style localStyle() {
+        return resourcesProvider instanceof ChatTools.Style.Provider provider ? provider.chatStyle() : null;
+    }
+
+    private int bubbleRadiusPx() {
+        ChatTools.Style style = localStyle();
+        int local = style == null ? -1 : style.radius(isOut);
+        return dp(local < 0 ? BubbleShape.radius(isOut, SharedConfig.bubbleRadius) : local);
+    }
+
+    private int joinedRadiusPx(int radius) {
+        ChatTools.Style style = localStyle();
+        int local = style == null ? -1 : style.joined();
+        return Math.min(radius, dp(local < 0 ? BubbleShape.joined() : local));
+    }
+
+    // Both nine-patch caches depend on the joined corners, not just the large radius.
+    private int shapeCacheKey() {
+        int radius = bubbleRadiusPx();
+        int joined = joinedRadiusPx(radius);
+        return radius << 16 | joined << 1 | (oeRemoveMessageTail() ? 1 : 0);
+    }
+
     public Drawable getBackgroundDrawable() {
         int newRad;
         if (overrideRoundRadius != 0) {
@@ -359,7 +388,7 @@ public class MessageDrawable extends Drawable {
         } else if (overrideRounding > 0) {
             newRad = 0;
         } else {
-            newRad = dp(app.regram.appearance.QuickTheme.bubbleRadius(SharedConfig.bubbleRadius));
+            newRad = shapeCacheKey();
         }
         int idx;
         if (isTopNear && isBottomNear) {
@@ -486,7 +515,7 @@ public class MessageDrawable extends Drawable {
         if (gradientShader == null && !isSelected && crossfadeFromDrawable == null) {
             return null;
         }
-        int newRad = dp(app.regram.appearance.QuickTheme.bubbleRadius(SharedConfig.bubbleRadius));
+        int newRad = shapeCacheKey();
         int idx;
         if (isTopNear && isBottomNear) {
             idx = 3;
@@ -593,7 +622,9 @@ public class MessageDrawable extends Drawable {
     }
 
     public void draw(Canvas canvas, Paint paintToUse) {
-        int opacity = app.regram.appearance.QuickTheme.bubbleAlpha(isOut);
+        ChatTools.Style style = localStyle();
+        int opacity = style == null ? -1 : style.alpha(isOut);
+        if (opacity < 0) opacity = app.regram.appearance.QuickTheme.bubbleAlpha(isOut);
         // Custom paint is also used as a blur/masking pass: do not alter it.
         if (opacity == 255 || paintToUse != null) {
             drawInternal(canvas, paintToUse);
@@ -635,12 +666,8 @@ public class MessageDrawable extends Drawable {
             rad = dp(6);
             nearRad = dp(6);
         } else {
-            rad = dp(SharedConfig.bubbleRadius);
-            nearRad = dp(Math.min(6, SharedConfig.bubbleRadius));
-        }
-        if (overrideRoundRadius == 0 && overrideRounding <= 0 && currentType != TYPE_PREVIEW) {
-            rad = dp(app.regram.appearance.QuickTheme.bubbleRadius(SharedConfig.bubbleRadius));
-            nearRad = Math.min(dp(6), rad);
+            rad = bubbleRadiusPx();
+            nearRad = joinedRadiusPx(rad);
         }
         int smallRad = Math.min(dp(6), rad);
 
@@ -666,7 +693,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, isOut, isTopNear, isBottomNear);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -702,12 +729,8 @@ public class MessageDrawable extends Drawable {
             rad = dp(6);
             nearRad = dp(6);
         } else {
-            rad = dp(SharedConfig.bubbleRadius);
-            nearRad = dp(Math.min(6, SharedConfig.bubbleRadius));
-        }
-        if (overrideRoundRadius == 0 && overrideRounding <= 0 && currentType != TYPE_PREVIEW) {
-            rad = dp(app.regram.appearance.QuickTheme.bubbleRadius(SharedConfig.bubbleRadius));
-            nearRad = Math.min(dp(6), rad);
+            rad = bubbleRadiusPx();
+            nearRad = joinedRadiusPx(rad);
         }
         int smallRad = Math.min(dp(6), rad);
         int top = Math.max(bounds.top, 0);
@@ -723,7 +746,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, rad, nearRad, isOut, isTopNear, isBottomNear);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -731,6 +754,12 @@ public class MessageDrawable extends Drawable {
         if (invalidatePath || overrideRoundRadius != 0) {
             generatePath(path, bounds, padding, rad, smallRad, nearRad, top, drawFullBottom, drawFullTop, true);
         }
+        return path;
+    }
+
+    /** Dedicated preview drawable: reuse the actual chat contour without touching global settings. */
+    public Path editorPath(int radius, int joined) {
+        generatePath(path, getBounds(), dp(2), radius, Math.min(dp(6), radius), Math.min(radius, joined), 0, true, true, true);
         return path;
     }
 
@@ -952,6 +981,17 @@ public class MessageDrawable extends Drawable {
         boolean lastDrawFullBottom;
         /** openExtera: чтобы кэш пути сбрасывался при переключении «убрать хвостик». */
         boolean lastNoTail = oeRemoveMessageTail();
+
+        private int lastRadius = -1, lastJoined = -1, lastFlags = -1;
+
+        private boolean invalidatePath(Rect bounds, boolean bottom, boolean top, int radius, int joined, boolean out, boolean nearTop, boolean nearBottom) {
+            int flags = (out ? 1 : 0) | (nearTop ? 2 : 0) | (nearBottom ? 4 : 0);
+            boolean changed = radius != lastRadius || joined != lastJoined || flags != lastFlags;
+            lastRadius = radius;
+            lastJoined = joined;
+            lastFlags = flags;
+            return invalidatePath(bounds, bottom, top) || changed;
+        }
 
         public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
             boolean oeNoTail = oeRemoveMessageTail();

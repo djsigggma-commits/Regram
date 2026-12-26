@@ -47,14 +47,11 @@ public class PluginsInfoActivity extends BaseFragment {
     private static final int ID_COMPATIBILITY = 3;
     private static final int ID_SAFE_MODE = 4;
     private static final int ID_SDK_VERSION = 5;
-    private static final int ID_INSTALL_FROM_FILE = 6;
     private static final int ID_DOCUMENTATION = 7;
-    private static final int ID_TRUSTED = 8;
     private static final int ID_UNSAFE_MODE = 9;
     private static final int ID_RETRY_HOOKS = 10;
 
     private static final String DOCS_URL = "https://plugins.exteragram.app";
-    private static final String TRUSTED_URL = "https://t.me/addlist/pPhOtEq00KhjYTc6";
 
     private UniversalRecyclerView listView;
 
@@ -90,6 +87,9 @@ public class PluginsInfoActivity extends BaseFragment {
         PluginsController controller = PluginsController.getInstance();
         boolean engineOn = controller.isEngineEnabled();
         boolean safeMode = controller.isSafeMode();
+        boolean devMode = controller.isDeveloperMode();
+        boolean showCompat = devMode || controller.isCompatibilityMode();
+        boolean showUnsafe = devMode || controller.isUnsafeMode();
 
         if (app.regram.plugins.xposed.XposedHooks.isNativeHooksBroken()) {
             items.add(UItem.asButton(ID_RETRY_HOOKS, R.drawable.msg_retry, getString(R.string.PluginsRetryHooks)).red());
@@ -99,47 +99,48 @@ public class PluginsInfoActivity extends BaseFragment {
         items.add(PluginUiItem.check(ID_DEVELOPER_MODE,
                         getString(R.string.PluginsDeveloperMode),
                         R.drawable.msg_settings)
-                .setChecked(controller.isDeveloperMode())
+                .setChecked(devMode)
                 .setEnabled(engineOn && !safeMode));
         items.add(PluginUiItem.check(ID_COMPACT_VIEW,
                         getString(R.string.PluginsCompactView),
                         R.drawable.msg_topics)
                 .setChecked(controller.isCompactView())
                 .setEnabled(engineOn));
-        items.add(PluginUiItem.check(ID_COMPATIBILITY,
-                        getString(R.string.PluginsCompatibilityMode),
-                        R.drawable.msg_link2)
-                .setChecked(controller.isCompatibilityMode())
-                .setValue(getString(R.string.PluginsCompatibilityModeInfo))
-                .setMultiline(true)
-                .setEnabled(engineOn));
         items.add(PluginUiItem.check(ID_SAFE_MODE, getString(R.string.PluginsSafeMode),
                         R.drawable.msg_secret)
                 .setChecked(safeMode));
         items.add(UItem.asShadow(getString(R.string.PluginsSafeModeSummary)));
 
-        items.add(PluginUiItem.check(ID_UNSAFE_MODE, getString(R.string.PluginsUnsafeMode),
-                        R.drawable.msg_warning)
-                .setChecked(controller.isUnsafeMode())
-                .setValue(getString(R.string.PluginsUnsafeModeInfo))
-                .setMultiline(true)
-                .setEnabled(engineOn && !safeMode));
-        items.add(UItem.asShadow(getString(R.string.PluginsUnsafeModeSummary)));
+        if (showCompat || showUnsafe) {
+            items.add(UItem.asHeader(getString(R.string.PluginsDeveloperMode)));
+            if (showCompat) {
+                items.add(PluginUiItem.check(ID_COMPATIBILITY,
+                                getString(R.string.PluginsCompatibilityMode),
+                                R.drawable.msg_link2)
+                        .setChecked(controller.isCompatibilityMode())
+                        .setValue(getString(R.string.PluginsCompatibilityModeInfo))
+                        .setMultiline(true)
+                        .setEnabled(engineOn));
+            }
+            if (showUnsafe) {
+                items.add(PluginUiItem.check(ID_UNSAFE_MODE, getString(R.string.PluginsUnsafeMode),
+                                R.drawable.msg_warning)
+                        .setChecked(controller.isUnsafeMode())
+                        .setEnabled(engineOn && !safeMode));
+                items.add(UItem.asShadow(getString(R.string.PluginsUnsafeModeSummary)));
+            } else {
+                items.add(UItem.asShadow(null));
+            }
+        }
 
-        items.add(UItem.asHeader("Python SDK"));
-        items.add(UItem.asButton(ID_SDK_VERSION, getString(R.string.PluginsPythonSdk))
-                .setValue("v" + PluginsConstants.SDK_VERSION));
-        items.add(UItem.asButton(ID_INSTALL_FROM_FILE, getString(R.string.PluginsInstallFromFile))
-                .accent()
-                .setIcon(R.drawable.msg_add));
-        items.add(UItem.asShadow(getString(R.string.PluginsPythonSdkInfo)));
+        items.add(UItem.asHeader(getString(R.string.PluginsPythonSdk)));
+        items.add(UItem.asSettingsCell(ID_SDK_VERSION, getString(R.string.PluginsPythonSdk),
+                "v" + PluginsConstants.SDK_VERSION).setEnabled(false));
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.PluginsLinks)));
         items.add(UItem.asButton(ID_DOCUMENTATION, getString(R.string.PluginsDocumentation))
                 .setIcon(R.drawable.menu_intro));
-        items.add(UItem.asButton(ID_TRUSTED, getString(R.string.PluginsTrusted))
-                .accent()
-                .setIcon(R.drawable.msg2_policy));
         items.add(UItem.asShadow(getString(R.string.PluginsPoweredBy)));
     }
 
@@ -175,14 +176,8 @@ public class PluginsInfoActivity extends BaseFragment {
             BulletinFactory.of(this)
                     .createSimpleBulletin(R.raw.contact_check, getString(R.string.RestartRequired))
                     .show();
-        } else if (item.id == ID_INSTALL_FROM_FILE) {
-            PluginsActivity.openPluginPicker(this);
-            return;
         } else if (item.id == ID_DOCUMENTATION) {
             openUrl(DOCS_URL);
-            return;
-        } else if (item.id == ID_TRUSTED) {
-            openUrl(TRUSTED_URL);
             return;
         } else {
             return;

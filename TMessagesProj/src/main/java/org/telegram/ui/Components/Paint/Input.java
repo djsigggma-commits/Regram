@@ -112,14 +112,7 @@ public class Input {
             )
         ) / 0.84f;
 
-        if (arrowAnimator != null) {
-            arrowAnimator.cancel();
-            arrowAnimator = null;
-        }
-        if (fillAnimator != null) {
-            fillAnimator.cancel();
-            fillAnimator = null;
-        }
+        cancelAnimations();
         final Point point = new Point(lastLocation.x, lastLocation.y, 1);
         final Brush finalBrush = brush;
         fillAnimator = ValueAnimator.ofFloat(0, 1);
@@ -133,6 +126,9 @@ public class Input {
         fillAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (animation != fillAnimator) {
+                    return;
+                }
                 fillAnimator = null;
                 Path path = new Path(new Point[] { point });
                 path.setup(renderView.getCurrentColor(), 1f * R, finalBrush);
@@ -156,6 +152,35 @@ public class Input {
         }
     };
     private final Runnable fillWithCurrentBrush = () -> fill(null, true, null);
+
+    private void cancelAnimations() {
+        if (fillAnimator != null) {
+            ValueAnimator animation = fillAnimator;
+            fillAnimator = null;
+            animation.removeAllUpdateListeners();
+            animation.removeAllListeners();
+            animation.cancel();
+        }
+        if (arrowAnimator != null) {
+            ValueAnimator animation = arrowAnimator;
+            arrowAnimator = null;
+            animation.removeAllUpdateListeners();
+            animation.removeAllListeners();
+            animation.cancel();
+        }
+    }
+
+    public void cancel() {
+        AndroidUtilities.cancelRunOnUIThread(fillWithCurrentBrush);
+        cancelAnimations();
+        detector.clear();
+        canFill = false;
+        beganDrawing = false;
+        ignore = false;
+        pointsCount = realPointsCount = 0;
+        lastAngleSet = false;
+        thicknessCount = thicknessSum = 0;
+    }
 
     public void clear(Runnable onDone) {
         Size size = renderView.getPainting().getSize();
@@ -339,6 +364,9 @@ public class Input {
                             arrowAnimator.addListener(new AnimatorListenerAdapter() {
                                 @Override
                                 public void onAnimationEnd(Animator animation) {
+                                    if (animation != arrowAnimator) {
+                                        return;
+                                    }
                                     renderView.getPainting().commitPath(null, renderView.getCurrentColor());
                                     arrowAnimator = null;
                                 }

@@ -6,30 +6,11 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / 'TMessagesProj/src/main/java'
 
 
-def test_actual_player_color_policy(tmp_path):
-    files = {
-        'app/regram/player/PlayerColorOverride.java': (JAVA / 'app/regram/player/PlayerColorOverride.java').read_text(),
-        'tw/nekomimi/nekogram/NekoConfig.java': '''package tw.nekomimi.nekogram; public class NekoConfig {
- public static class Item {boolean b;int i;String s;public boolean Bool(){return b;}public int Int(){return i;}public String String(){return s;}}
- public static Item regramPlayerColor=new Item(),regramPlayerColorPreset=new Item(),regramPlayerColorHex=new Item();
- public static void set(boolean b,int i,String s){regramPlayerColor.b=b;regramPlayerColorPreset.i=i;regramPlayerColorHex.s=s;}
-}''',
-        'PlayerTest.java': '''import app.regram.player.PlayerColorOverride;import tw.nekomimi.nekogram.NekoConfig;
-public class PlayerTest {public static void main(String[] args){
- assert PlayerColorOverride.parseHex(" #abc ")==0xffaabbcc;
- assert PlayerColorOverride.parseHex("E91E63")==0xffe91e63;
- for(String s:new String[]{"","#1234","#12345678","xyz","-12345"})assert PlayerColorOverride.parseHex(s)==null;
- NekoConfig.set(false,2,"#fff");assert PlayerColorOverride.apply(123)==123;
- int[] presets={0,0xfff44336,0xffe91e63,0xff9c27b0,0xff3f51b5,0xff2196f3,0xff00bcd4,0xff4caf50,0xffcddc39,0xffffc107,0xffff9800,0xff795548,0xff808080};
- for(int i=1;i<presets.length;i++){NekoConfig.set(true,i,"bad");assert PlayerColorOverride.apply(123)==presets[i];}
- NekoConfig.set(true,0,"#123");assert PlayerColorOverride.apply(123)==0xff112233;
- NekoConfig.set(true,-1,"#456");assert PlayerColorOverride.apply(123)==0xff445566;
- NekoConfig.set(true,0,"invalid");assert PlayerColorOverride.apply(123)==123;
- NekoConfig.set(true,0,"#123");assert PlayerColorOverride.apply(123)==0xff112233;
- NekoConfig.set(false,0,"#123");assert PlayerColorOverride.apply(123)==123;
-}}''',
-    }
-    compile_run(tmp_path, files, 'PlayerTest')
+def test_player_color_override_removed_without_removing_palette():
+    assert not (JAVA / 'app/regram/player/PlayerColorOverride.java').exists()
+    colors = (JAVA / 'app/regram/player/PlayerColors.java').read_text()
+    assert 'PlayerColorOverride' not in colors
+    assert 'new SchemeTonalSpot(Hct.fromInt(seed), dark, 0.0)' in colors
 
 
 def test_actual_dex_pill_contract_and_nested_transactions(tmp_path):
@@ -115,9 +96,8 @@ public class PillTest {
 
 def test_native_integration_and_narrow_hook_redirect():
     colors = (JAVA / 'app/regram/player/PlayerColors.java').read_text()
-    assert colors.index('seed = PlayerColorOverride.apply(seed)') < colors.index('long key =')
-    assert colors.count('PlayerColorOverride.currentColor()') == 3
+    assert 'PlayerColorOverride' not in colors
+    assert 'PlayerColors cached = PALETTES.get(key);' in colors
     gate = (JAVA / 'app/regram/plugins/xposed/HookGate.java').read_text()
     assert 'param.args[0] = target;' in gate and 'prewarm(target)' in gate
-    helper = (JAVA / 'app/regram/player/PlayerColorOverride.java').read_text()
-    assert 'Xposed' not in helper and 'BasePlugin' not in helper
+    assert not (JAVA / 'app/regram/player/PlayerColorOverride.java').exists()

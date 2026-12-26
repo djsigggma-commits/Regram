@@ -1,0 +1,11 @@
+{
+  "feature": "defaults",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/assets/regram/default-settings.json",
+      "before_sha256": "26e015dbf959957141cf3c32cccd7d5e07f969e108a0150feaefbe655837a805",
+      "sha256": "b63a0aeff72730bef2c7aeab8d683461284b522f95cb5ea8e2f53e523629a4b7"
+    }
+  ],
+  "added": {}
+}

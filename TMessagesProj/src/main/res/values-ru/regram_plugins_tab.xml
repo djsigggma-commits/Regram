@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramPluginsTabMenu">Меню вкладки «Плагины»</string>
+    <string name="RegramPluginsTabCatalog">Открыть каталог</string>
+    <string name="RegramPluginsTabShowCatalog">Показывать «Открыть каталог»</string>
+    <string name="RegramPluginsTabHint">Зажмите вкладку «Плагины», чтобы открыть настройки нужного плагина. В каталоге отображаются установленные плагины. Если скрыть пункт меню, сам плагин продолжит работать.</string>
+    <string name="RegramPluginsTabItems">Плагины в меню</string>
+    <string name="RegramPluginsTabEmpty">Нет включённых плагинов с настройками.</string>
+    <string name="RegramPluginsTabUnavailable">Настройки этого плагина больше недоступны.</string>
+</resources>

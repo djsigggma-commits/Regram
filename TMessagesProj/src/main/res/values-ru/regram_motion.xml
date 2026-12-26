@@ -1,0 +1,12 @@
+<resources>
+    <string name="OEChatsMessageSwipes">Свайпы по сообщениям</string>
+    <string name="RegramSwipeOff">Без действия</string>
+    <string name="RegramSwipeDistance">Длина свайпа</string>
+    <string name="RegramSwipeHint">Проведите по сообщению влево. Действие зависит от автора, даже если включён AllLeft. Чем меньше расстояние, тем короче жест. Для сохранения нажмите «Применить».</string>
+    <string name="OEChatsBubbleEditor">Редактор пузырей</string>
+    <string name="RegramRadiusIn">Углы входящих</string>
+    <string name="RegramRadiusOut">Углы исходящих</string>
+    <string name="RegramRadiusJoined">Углы на стыках</string>
+    <string name="RegramRadiusAuto">Авто</string>
+    <string name="RegramRadiusHint">В режиме «Авто» радиус задаёт быстрая тема или Telegram. Углы на стыках не могут быть круглее основных. Настройки действуют во всех чатах независимо от профилей оформления.</string>
+</resources>

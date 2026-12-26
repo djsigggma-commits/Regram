@@ -78,12 +78,14 @@
     <string name="OEBottomNavigationBarMode">Dolny pasek nawigacji</string>
     <string name="OEBottomNavigationModeShow">Pokaż</string>
     <string name="OEBottomNavigationModeHide">Ukryj</string>
+    <string name="OETransitionAnimation">Animacja przejść</string>
+    <string name="OETransitionAnimationInfo">AOSP używa standardowej animacji okien Androida, a Spring — płynniejszej, sprężystej animacji.</string>
     <string name="OEBackAnimation">Animacja cofania</string>
     <string name="OEBackAnimationClassic">Klasyczna</string>
     <string name="OEBackAnimationSpring">Sprężysta</string>
     <string name="OEBackAnimationPredictive">Przewidywane cofanie</string>
     <string name="OEBackAnimationSlide">Przesunięcie</string>
-    <string name="OEBackAnimationInfo">Włącza płynniejsze animacje przy przełączaniu ekranów i otwieraniu menu bocznego.</string>
+    <string name="OEBackAnimationInfo">Określa ruch ekranu podczas gestu cofania.</string>
     <string name="OEPredictiveBackIntensity">Siła gestu</string>
     <string name="OEPredictiveBackOff">Wyłączona</string>
     <string name="OEPredictiveBackMax">Maks.</string>

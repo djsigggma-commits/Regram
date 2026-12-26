@@ -14,6 +14,9 @@ plugins {
 idea {
     module {
         excludeDirs += [
+            file('jni/twidget/twidget'),
+            file('jni/twidget/widget-sandbox'),
+            file('jni/twidget/nova-safe'),
             file('jni/third_party'),
             file('jni/ffmpeg'),
             file('jni/tlottie'),
@@ -26,7 +29,7 @@ idea {
 def buildTimestamp = System.getenv('BUILD_TIMESTAMP') ?: '0'
 def commitId = System.getenv('COMMIT_ID')
 def shortCommit = commitId?.take(7) ?: ''
-// re:gram follows the Telegram base version; an optional fourth part orders rebuilds.
+// re:gram follows the Telegram series, with independent patch/revision releases.
 def verName = project.findProperty('REGRAM_VERSION')?.toString()
 if (verName == null || !(verName ==~ /[1-9][0-9]*\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2}/)) {
     throw new GradleException('REGRAM_VERSION must be major.minor[.patch[.revision]], e.g. 13.1.1 or 13.1.1.1.')
@@ -44,8 +47,9 @@ def verCode = major * 1000000 + minor * 10000 + patch * 100 + revision
 
 def officialVer = APP_VERSION_NAME
 def officialCode = APP_VERSION_CODE
-if (verName != officialVer && !verName.startsWith(officialVer + '.')) {
-    throw new GradleException('REGRAM_VERSION must match APP_VERSION_NAME, optionally followed by .revision.')
+def baseParts = (officialVer.tokenize('.').collect { it.toInteger() } + [0, 0]).take(4)
+if (major != baseParts[0] || minor != baseParts[1] || patch * 100 + revision < baseParts[2] * 100 + baseParts[3]) {
+    throw new GradleException('REGRAM_VERSION must share APP_VERSION_NAME major.minor and must not precede the base version.')
 }
 // Historical marker only: never use this value for Android/update ordering.
 def legacyVer = project.findProperty('REGRAM_LEGACY_VERSION')?.toString()
@@ -208,6 +212,8 @@ android {
             }
             pip {
                 install 'beautifulsoup4'
+                // Native SoundCloud / YouTube Music search and audio extraction (MargyGram adapter).
+                install 'yt-dlp==2026.11.23'
                 // Remote Python debugger is only needed for explicit developer builds.
                 // Do not ship its interpreter hooks and wheel in ordinary APKs.
                 if (System.getenv('REGRAM_PY_DEBUGGER') == '1') {
@@ -318,7 +324,6 @@ android {
             isDefault = true
             debuggable = true
             jniDebuggable = true
-            multiDexEnabled = true
             signingConfig = signingConfigs.debug
         }
 
@@ -327,7 +332,6 @@ android {
             jniDebuggable = false
             minifyEnabled = true
             shrinkResources = true
-            multiDexEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             matchingFallbacks = ['release', 'staging', 'debug']
             signingConfig = signingConfigs.release
@@ -338,14 +342,13 @@ android {
             jniDebuggable = false
             minifyEnabled = true
             shrinkResources = true
-            multiDexEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             matchingFallbacks = ['release', 'staging', 'debug']
             signingConfig = signingConfigs.release
         }
     }
 
-    sourceSets.main.jniLibs.srcDirs = ['./jni/']
+    experimentalProperties['android.experimental.r8.dex-startup-optimization'] = true
     // Higher-priority overlays retain the re:gram name in every upstream locale.
     ['debug', 'staging', 'release'].each { buildType ->
         sourceSets.getByName(buildType).res.srcDir('src/branding/res')
@@ -365,6 +368,34 @@ androidComponents {
                     .replace('-release', '')
                     .replace('-staging', '')
             )
+        }
+    }
+}
+
+// TgWsProxy is a Go c-shared library. Build only the ABIs selected for this APK.
+if (nativeTarget != 'SKIP') {
+    def proxyDir = file('tgwsproxy')
+    def proxyAbis = android.defaultConfig.ndk.abiFilters.sort(false)
+    def proxyLibs = layout.buildDirectory.dir("generated/tgwsproxy/${proxyAbis.join('_')}")
+    def proxyTasks = proxyAbis.collect { abi ->
+        tasks.register("buildTgWsProxy${abi.replace('-', '_')}", Exec) {
+            inputs.files(fileTree(proxyDir) {
+                include '**/*.go', '*.c', 'go.mod', 'go.sum', 'build-android.sh'
+                exclude '**/*_test.go'
+            }).withPathSensitivity(PathSensitivity.RELATIVE)
+            inputs.property('abi', abi)
+            inputs.file(androidComponents.sdkComponents.ndkDirectory.map { it.file('source.properties') })
+            outputs.file(proxyLibs.map { it.file("${abi}/libtgwsproxy.so") })
+            doFirst {
+                commandLine 'bash', new File(proxyDir, 'build-android.sh').path, abi,
+                        proxyLibs.get().asFile.path, androidComponents.sdkComponents.ndkDirectory.get().asFile.path
+            }
+        }
+    }
+    android.sourceSets.main.jniLibs.srcDir(proxyLibs.get().asFile)
+    tasks.configureEach { task ->
+        if (task.name.startsWith('merge') && task.name.endsWith('JniLibFolders')) {
+            task.dependsOn(proxyTasks)
         }
     }
 }
@@ -456,10 +487,12 @@ dependencies {
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
     implementation 'androidx.mediarouter:mediarouter:1.8.1'
     implementation 'com.google.zxing:core:3.5.4'
+    // Required by GramWalletStreaming; the removed Telegram bypass transport does not use it.
     implementation 'com.neovisionaries:nv-websocket-client:2.14'
     implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'androidx.sharetarget:sharetarget:1.2.0'
     implementation 'androidx.interpolator:interpolator:1.0.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.0.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.car.app:app:1.7.0'
@@ -506,7 +539,9 @@ dependencies {
     implementation "io.noties.markwon:ext-tables:4.6.2"
     implementation "io.noties.markwon:html:4.6.2"
     implementation "io.noties.markwon:inline-parser:4.6.2"
-    implementation "io.noties.markwon:ext-latex:4.6.2"
+    implementation("io.noties.markwon:ext-latex:4.6.2") {
+        exclude group: 'ru.noties', module: 'jlatexmath-android'
+    }
     // payment
     implementation('com.stripe:stripe-android:2.0.2') {
         exclude group: 'com.android.support', module: 'support-annotations'
@@ -529,7 +564,7 @@ dependencies {
     // add for save deleted messages
     implementation 'androidx.room:room-runtime:2.8.4'
     annotationProcessor 'androidx.room:room-compiler:2.8.4'
-    // add for keep formatting in translations
+    // HTML entities in the re:gram document viewer
     implementation 'org.apache.commons:commons-text:1.15.0'
     // Built-in, read-only document/archive viewer (Apache-2.0 / XZ public-domain license).
     implementation 'org.apache.commons:commons-compress:1.28.0'
@@ -543,13 +578,15 @@ dependencies {
     implementation 'com.linkedin.dexmaker:dexmaker:2.28.6'
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.1'
 
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer")
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-dash")
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-hls")
-    api project(":TMessagesProj_Modules:media3:media-lib-decoder-ffmpeg")
-    api project(":TMessagesProj_Modules:media3:media-lib-session")
+    def media3Version = '1.11.1'
+    api "androidx.media3:media3-exoplayer:$media3Version"
+    api "androidx.media3:media3-exoplayer-dash:$media3Version"
+    api "androidx.media3:media3-exoplayer-hls:$media3Version"
+    api "androidx.media3:media3-decoder-ffmpeg:$media3Version"
+    api "androidx.media3:media3-session:$media3Version"
+    api project(':TMessagesProj_Modules:jlatexmath')
+    api project(':TMessagesProj_Modules:webrtc')
 
-    compileOnly fileTree('libs')
     // Nothing Glyph SDK (Glyph Interface + Glyph Matrix), локальный AAR
     implementation files('libs/glyph-matrix-sdk-2.0.aar')
 }

@@ -13,8 +13,8 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${REGRAM_BUILD_DIR:-$HOME/projects/regram}"
-GRADLE="${GRADLE_BIN:-$HOME/.local/share/gradle-dist/gradle-9.7.1/bin/gradle}"
 WANTED_GRADLE="$(sed -n 's/^distributionUrl=.*gradle-\([0-9.]*\)-bin.zip$/\1/p' "$SRC/gradle/wrapper/gradle-wrapper.properties" 2>/dev/null || true)"
+GRADLE="${GRADLE_BIN:-$HOME/.local/share/gradle-dist/gradle-${WANTED_GRADLE:-9.9.2}/bin/gradle}"
 
 # Двоеточие в исходном пути допустимо (его и обходят этой копией),
 # а вот сборочный каталог обязан быть без него.
@@ -70,6 +70,7 @@ rsync -a --checksum --delete \
   --exclude '.gradle/' --exclude 'build/' --exclude '.cxx/' \
   --exclude '.pytest_cache/' --exclude '__pycache__/' \
   --exclude '.git/' --exclude 'local.properties' \
+  --exclude '/artifacts/' --exclude '/reports/' --exclude '/regram-crash.*' \
   "$SRC/" "$BUILD_DIR/"
 # local.properties копируется отдельно, чтобы --delete не трогал файл во время
 # rsync; если исходный файл удалён, не используем старые credentials из копии.

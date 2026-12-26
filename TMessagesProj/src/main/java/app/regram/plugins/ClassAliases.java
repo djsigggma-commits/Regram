@@ -26,6 +26,7 @@ public final class ClassAliases {
             {"com.exteragram.messenger.ai.ui.ResponseAlert", "com.exteragram.messenger.ai.ui.ResponseAlert"},
             {"com.exteragram.messenger.ai.ui.GenerateFromMessageBottomSheet", "com.exteragram.messenger.ai.ui.GenerateFromMessageBottomSheet"},
             {"com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet", "com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet"},
+            {"com.exteragram.messenger.plugins.utils.ClassProxy", "app.regram.plugins.utils.ClassProxyFactory"},
             {"com.exteragram.messenger.utils.system.SystemUtils", "com.exteragram.messenger.utils.system.SystemUtils"},
             {"com.exteragram.messenger.utils.SystemUtils", "com.exteragram.messenger.utils.system.SystemUtils"},
             {"com.exteragram.messenger.preferences.MainPreferencesActivity", "app.regram.settings.OpenExteraSettingsActivity"},
@@ -55,6 +56,7 @@ public final class ClassAliases {
             {"com.google.android.exoplayer2.PlaybackParameters", "androidx.media3.common.PlaybackParameters"},
             {"com.google.android.exoplayer2.C", "androidx.media3.common.C"},
             {"org.telegram.ui.Gifts.ProfileGiftsContainer$SelectGiftsBottomSheet", "org.telegram.ui.Gifts.SelectGiftsBottomSheet"},
+            {"org.telegram.ui.Components.InstantCameraView$Delegate", "org.telegram.ui.Components.InstantCameraViewBase$Delegate"},
             {"org.telegram.ui.Components.blur3.source.BlurredBackgroundSourceRenderNode", "org.telegram.utils.glass.source.GlassSourceRenderNode"},
             {"org.telegram.ui.Components.blur3.source.BlurredBackgroundSourceColor", "org.telegram.utils.glass.source.GlassSourceColor"},
             {"org.telegram.ui.Components.blur3.source.BlurredBackgroundSourceWrapped", "org.telegram.utils.glass.source.GlassSourceWrapped"},
@@ -118,12 +120,17 @@ public final class ClassAliases {
         return false;
     }
 
-    private static String lookup(String name) {
+    private static final java.util.HashMap<String, String> EXACT_MAP = buildExactMap();
+
+    private static java.util.HashMap<String, String> buildExactMap() {
+        java.util.HashMap<String, String> map = new java.util.HashMap<>(EXACT.length * 2);
         for (String[] pair : EXACT) {
-            if (pair[0].equals(name)) {
-                return pair[1];
-            }
+            map.putIfAbsent(pair[0], pair[1]);
         }
-        return null;
+        return map;
+    }
+
+    private static String lookup(String name) {
+        return name == null ? null : EXACT_MAP.get(name);
     }
 }

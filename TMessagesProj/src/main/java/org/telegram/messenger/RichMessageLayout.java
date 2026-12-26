@@ -128,6 +128,7 @@ import org.telegram.ui.Components.spoilers.SpoilerEffect2;
 import org.telegram.ui.iv.RichHtml;
 import org.telegram.ui.iv.RichTextStyle;
 import org.telegram.ui.iv.Latex;
+import org.telegram.ui.iv.RichMediaItem;
 import org.telegram.ui.PremiumPreviewFragment;
 import org.telegram.ui.web.WebInstantView;
 import org.telegram.utils.code.highlight.CodeHighlighting;
@@ -209,9 +210,12 @@ public class RichMessageLayout {
     private String translatedLanguage;
 
     public boolean isRtl() { return richMessage != null && richMessage.rtl; }
-    public boolean isOut() { return messageObject != null && messageObject.isOutOwner(); }
+    // AllLeft changes the bubble palette, not the sender. Spans and buttons also
+    // capture the direction at layout time, even when the width stays the same.
+    private boolean laidOutAsOutgoing;
+    public boolean isOut() { return messageObject != null && messageObject.isOutOwnerForLayout(); }
     /** Compact mode draws incoming messages without a bubble: media lines up with the text and is fully rounded. */
-    public boolean isCompactIn() { return messageObject != null && messageObject.isCompactMode() && !messageObject.isOutOwner(); }
+    public boolean isCompactIn() { return messageObject != null && messageObject.isCompactMode() && !isOut(); }
     public static final int COMPACT_MEDIA_RADIUS = 12;
     public boolean forceTranslationLoading;
     public boolean isTranslating() { return forceTranslationLoading || (messageObject != null && MessagesController.getInstance(currentAccount).getTranslateController().isTranslating(messageObject)); }
@@ -289,6 +293,7 @@ public class RichMessageLayout {
         String newTranslatedLanguage = RichMessageTransHelper.getTranslatedLanguage(messageObject);
         return (
             richMessage != newRichMessage ||
+            laidOutAsOutgoing != isOut() ||
             fontSize != SharedConfig.fontSize ||
             Math.abs(density - AndroidUtilities.density) > 0.1f ||
             maxWidth != this.maxWidth ||
@@ -303,7 +308,7 @@ public class RichMessageLayout {
 
     public void checkQuoteLine(TLRPC.User currentUser, TLRPC.Chat currentChat) {
         quoteLine.check(messageObject, currentUser, currentChat, resourcesProvider, ReplyMessageLine.TYPE_QUOTE);
-        if (messageObject == null || messageObject.isOutOwner() || messageObject.shouldDrawWithoutBackground()
+        if (messageObject == null || isOut() || messageObject.shouldDrawWithoutBackground()
                 || hasCustomIncomingQuoteColor(currentUser, currentChat)) {
             return;
         }
@@ -371,6 +376,7 @@ public class RichMessageLayout {
 
     private RichMessageLayout prev;
     public void layout(RichMessageLayout prev) {
+        laidOutAsOutgoing = isOut();
         height = 0;
         minWidth = 0;
         final View attachedView = this.view;
@@ -406,14 +412,54 @@ public class RichMessageLayout {
         isPart = richMessage.part;
 
         this.prev = prev;
+        // A pageBlockGroup (top level of a streaming draft) is laid out as its blocks; it only says how they are typed
+        final ArrayList<TL_iv.PageBlock> pageBlocks = new ArrayList<>(richMessage.blocks.size());
+        final ArrayList<TL_iv.pageBlockGroup> pageBlockGroups = new ArrayList<>(richMessage.blocks.size());
         for (int i = 0; i < richMessage.blocks.size(); ++i) {
             final TL_iv.PageBlock pageBlock = richMessage.blocks.get(i);
-            final RichBlock block = emitBlock(pageBlock, 0, new Rect(), 0, previousBlockIsParagraph(richMessage.blocks, i));
+            if (pageBlock instanceof TL_iv.pageBlockGroup) {
+                final TL_iv.pageBlockGroup group = (TL_iv.pageBlockGroup) pageBlock;
+                final ArrayList<TL_iv.PageBlock> children = TL_iv.pageBlockGroup.unwrap(group.blocks);
+                if (children == null) continue;
+                for (int j = 0; j < children.size(); ++j) {
+                    pageBlocks.add(children.get(j));
+                    pageBlockGroups.add(group);
+                }
+            } else {
+                pageBlocks.add(pageBlock);
+                pageBlockGroups.add(null);
+            }
+        }
+        // Typing runs: a group with an id, then the blocks after it up to the next such group
+        final HashMap<String, Integer> segmentCounts = new HashMap<>();
+        String segment = null, afterSegment = "after:";
+        TL_iv.pageBlockGroup lastGroup = null;
+        for (int i = 0; i < pageBlocks.size(); ++i) {
+            final TL_iv.PageBlock pageBlock = pageBlocks.get(i);
+            final TL_iv.pageBlockGroup group = pageBlockGroups.get(i);
+            if (group != lastGroup || i == 0) {
+                if (group != null && group.id != null) {
+                    final String key = "group:" + group.id;
+                    final int count = segmentCounts.containsKey(key) ? segmentCounts.get(key) : 0;
+                    segmentCounts.put(key, count + 1);
+                    segment = count == 0 ? key : key + "#" + count;
+                    afterSegment = "after:" + segment;
+                } else {
+                    segment = afterSegment;
+                }
+                lastGroup = group;
+            }
+            final int firstBlock = blocks.size();
+            final RichBlock block = emitBlock(pageBlock, 0, new Rect(), 0, previousBlockIsParagraph(pageBlocks, i));
+            for (int j = firstBlock; j < blocks.size(); ++j) {
+                blocks.get(j).typingSegment = segment;
+                blocks.get(j).typingDisabled = group != null && group.no_animate;
+            }
             if (block instanceof RichTextBlock && (pageBlock instanceof TL_iv.pageBlockParagraph || ArticleViewer.isHeadingBlock(pageBlock))) {
                 final RichTextBlock textBlock = (RichTextBlock) block;
                 textBlock.setContentPadding(
                     i == 0 && pageBlock instanceof TL_iv.pageBlockParagraph ? 0 : textBlock.contentPaddingTop,
-                    i == richMessage.blocks.size() - 1 ? 0 : textBlock.contentPaddingBottom
+                    i == pageBlocks.size() - 1 ? 0 : textBlock.contentPaddingBottom
                 );
             }
         }
@@ -999,7 +1045,18 @@ public class RichMessageLayout {
 
     private RichBlock emitBlock(TL_iv.PageBlock pageBlock, int level, Rect padding, int textFlags, boolean previousSiblingParagraph) {
         if (padding.left + padding.right >= maxWidth) return null;
-        if (pageBlock instanceof TL_iv.pageBlockThinking) {
+        if (pageBlock instanceof TL_iv.pageBlockGroup) {
+            // Only allowed at the top level (laid out in layout()); anywhere else it is shown as its blocks
+            final ArrayList<TL_iv.PageBlock> children = TL_iv.pageBlockGroup.unwrap(((TL_iv.pageBlockGroup) pageBlock).blocks);
+            RichBlock last = null;
+            if (children != null) {
+                for (int i = 0; i < children.size(); ++i) {
+                    final RichBlock block = emitBlock(children.get(i), level, padding, textFlags, i == 0 ? previousSiblingParagraph : previousBlockIsParagraph(children, i));
+                    if (block != null) last = block;
+                }
+            }
+            return last;
+        } else if (pageBlock instanceof TL_iv.pageBlockThinking) {
             final RichThinkingBlock block = new RichThinkingBlock(this, new Rect(), maxWidth, formatText(pageBlock.text));
             blocks.add(block);
             return block;
@@ -1753,17 +1810,29 @@ public class RichMessageLayout {
 
         final boolean part = isPart;
         final int bottom = Math.min(height, dp(PART_MAX_HEIGHT_DP));
-        if (part) {
-            canvas.saveLayerAlpha(-padLeft, 0, getMinWidth() + padRight, bottom, 0xFF, Canvas.ALL_SAVE_FLAG);
+        if (!part) {
+            drawInternal(canvas, tp);
+            return;
         }
-        drawInternal(canvas, tp);
-        if (part) {
-            AndroidUtilities.rectTmp.set(-padLeft, bottom - dp(32), getMinWidth() + padRight, bottom);
-            clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.BOTTOM, 1.0f);
-            canvas.restore();
+        final int left = -padLeft;
+        final int right = getMinWidth() + padRight;
+        final int fadeTop = Math.max(0, bottom - dp(36));
+        final boolean hasVisibleClip = cell != null && cell.visibleHeight > 0;
+        final float visibleTop = hasVisibleClip ? cell.childPosition - cell.textY : 0f;
+        final float visibleBottom = hasVisibleClip ? visibleTop + cell.visibleHeight : bottom;
 
-            drawShowMoreButton(canvas, bottom);
-        }
+        canvas.save();
+        canvas.clipRect(left, 0, right, fadeTop);
+        drawInternal(canvas, tp, true, visibleTop, Math.min(visibleBottom, fadeTop));
+        canvas.restore();
+
+        final int save = canvas.saveLayerAlpha(left, fadeTop, right, bottom, 0xFF, Canvas.ALL_SAVE_FLAG);
+        drawInternal(canvas, tp, true, Math.max(visibleTop, fadeTop), Math.min(visibleBottom, bottom));
+        AndroidUtilities.rectTmp.set(left, bottom - dp(32), right, bottom);
+        clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.BOTTOM, 1.0f);
+        canvas.restoreToCount(save);
+
+        drawShowMoreButton(canvas, bottom);
     }
 
     public void draw(Canvas canvas, int padLeft, int padRight, ChatMessageTransitionParams tp, float clipTop, float clipBottom) {
@@ -1870,11 +1939,12 @@ public class RichMessageLayout {
     public boolean drawOverlay(Canvas canvas, ColorFilter colorFilter) {
         if (!isOverlayActive()) return false;
         boolean drew = false;
+        final float prog = detailsAnimating || blockquoteAnimating ? detailsAnimationProgress : 1f;
         for (int i = 0; i < blocks.size(); ++i) {
             final RichBlock block = blocks.get(i);
             if (!block.currVisible) continue;
             canvas.save();
-            canvas.translate(0, block.currY);
+            canvas.translate(0, AndroidUtilities.lerp(block.prevY, block.currY, prog));
             if (block.drawOverlay(canvas, colorFilter)) drew = true;
             canvas.restore();
         }
@@ -3916,6 +3986,37 @@ public class RichMessageLayout {
             }
         }
 
+        @Override
+        public boolean drawOverlay(Canvas canvas, ColorFilter colorFilter) {
+            if (text.animatedEmojiStack == null || text.animatedEmojiStack.holders.isEmpty()) {
+                return false;
+            }
+            final float scale = bounce != null ? bounce.getScale(0.01f) : 1f;
+            final boolean needCollapse = collapsedProgress > 0;
+            final int collapsedH = collapsedHeightToDraw - padding.bottom - contentPaddingBottom;
+            final int saveCount = canvas.save();
+            canvas.translate(padding.left, padding.top);
+            if (scale != 1f) {
+                canvas.scale(scale, scale, maxWidth / 2f, getHeight() / 2f);
+            }
+            canvas.clipRect(0, 0, maxWidth, collapsedH);
+            if (needCollapse) {
+                canvas.saveLayer(0, 0, maxWidth, collapsedH, null);
+            }
+            canvas.translate(-padding.left, -padding.top);
+            final boolean drew = super.drawOverlay(canvas, colorFilter);
+            if (needCollapse) {
+                if (clip == null) {
+                    clip = new GradientClip();
+                }
+                canvas.translate(padding.left, padding.top);
+                AndroidUtilities.rectTmp.set(0, collapsedH - dp(24), maxWidth, collapsedH + 1);
+                clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.BOTTOM, collapsedProgress);
+            }
+            canvas.restoreToCount(saveCount);
+            return drew;
+        }
+
         private void toggle() {
             root.snapshotForBlockquoteAnimation();
             currentCollapsed = !currentCollapsed;
@@ -4385,12 +4486,15 @@ public class RichMessageLayout {
         private final ArrayList<CellBlock> cellBlocks = new ArrayList<>();
 
         private static final class CellBlock implements MultiLayoutTypingAnimator.Block {
+            final RichTableBlock table;
             final TableLayout.Child child;
-            CellBlock(TableLayout.Child c) { child = c; }
+            CellBlock(RichTableBlock table, TableLayout.Child c) { this.table = table; child = c; }
             @Override public Layout getLayout() {
                 return child.textLayout == null ? null : child.textLayout.getLayout();
             }
             @Override public View getParentView() { return null; }
+            @Override public String getTypingSegment() { return table.typingSegment; }
+            @Override public boolean isTypingDisabled() { return table.typingDisabled; }
         }
 
         private final int viewportWidth;
@@ -4498,7 +4602,7 @@ public class RichMessageLayout {
                 final TableLayout.Child child = tableLayout.getChildAt(i);
                 if (child.textLayout instanceof Text) {
                     cellTexts.add((Text) child.textLayout);
-                    cellBlocks.add(new CellBlock(child));
+                    cellBlocks.add(new CellBlock(this, child));
                 }
             }
             final ArrayList<TextSelectionHelper.TextLayoutBlock> selectable = new ArrayList<>();
@@ -4644,11 +4748,18 @@ public class RichMessageLayout {
             drawTitle(canvas);
             canvas.save();
             canvas.translate(0, titleHeight);
-            canvas.saveLayerAlpha(
-                -root.padLeft, 0,
-                root.getMinWidth() + root.padRight - padding.left - padding.right, contentHeight,
-                0xFF, Canvas.ALL_SAVE_FLAG
-            );
+            final int right = root.getMinWidth() + root.padRight - padding.left - padding.right;
+            final boolean scrollable = maxScrollX > 0;
+            if (scrollable) {
+                canvas.saveLayerAlpha(
+                    -root.padLeft, 0,
+                    right, contentHeight,
+                    0xFF, Canvas.ALL_SAVE_FLAG
+                );
+            } else {
+                canvas.save();
+                canvas.clipRect(-root.padLeft, 0, right, contentHeight);
+            }
             canvas.save();
             canvas.translate(-scrollX, 0);
             for (int i = 0, N = tableLayout.getChildCount(); i < N; i++) {
@@ -4657,12 +4768,13 @@ public class RichMessageLayout {
             }
             canvas.restore();
 
-            AndroidUtilities.rectTmp.set(-root.padLeft, 0, -root.padLeft + dp(12), contentHeight);
-            root.clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.LEFT, 1.0f);
+            if (scrollable) {
+                AndroidUtilities.rectTmp.set(-root.padLeft, 0, -root.padLeft + dp(12), contentHeight);
+                root.clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.LEFT, 1.0f);
 
-            final int right = root.getMinWidth() + root.padRight - padding.left - padding.right;
-            AndroidUtilities.rectTmp.set(right - dp(12), 0, right, contentHeight);
-            root.clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.RIGHT, 1.0f);
+                AndroidUtilities.rectTmp.set(right - dp(12), 0, right, contentHeight);
+                root.clip.draw(canvas, AndroidUtilities.rectTmp, GradientClip.RIGHT, 1.0f);
+            }
 
             canvas.restore();
             canvas.restore();
@@ -6957,6 +7069,8 @@ public class RichMessageLayout {
         public final ImageReceiver imageReceiver = new ImageReceiver();
         public final ImageReceiver blurImageReceiver = new ImageReceiver();
         private Bitmap blurSource;
+        private boolean blurPending;
+        private int blurGeneration;
         protected RadialProgress2 radialProgress;
         protected int imgWidth, imgHeight;
         protected boolean autoDownload;
@@ -7023,15 +7137,22 @@ public class RichMessageLayout {
             final Bitmap bitmap = imageReceiver.getBitmap();
             if (bitmap == null || bitmap.isRecycled()) return;
             if (bitmap == blurSource && blurImageReceiver.getBitmap() != null) return;
-            blurSource = bitmap;
-            blurImageReceiver.setImageBitmap(Utilities.stackBlurBitmapMax(bitmap, false));
-            if (fancyBlurFilter == null) {
-                final ColorMatrix colorMatrix = new ColorMatrix();
-                AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .9f);
-                AndroidUtilities.adjustSaturationColorMatrix(colorMatrix, +.6f);
-                fancyBlurFilter = new ColorMatrixColorFilter(colorMatrix);
-            }
-            blurImageReceiver.setColorFilter(fancyBlurFilter);
+            if (blurPending) return;
+            final int generation = ++blurGeneration;
+            blurPending = RichMediaItem.blurAsync(bitmap, blurred -> {
+                if (generation != blurGeneration) return;
+                blurPending = false;
+                blurSource = bitmap;
+                blurImageReceiver.setImageBitmap(blurred);
+                if (fancyBlurFilter == null) {
+                    final ColorMatrix colorMatrix = new ColorMatrix();
+                    AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .9f);
+                    AndroidUtilities.adjustSaturationColorMatrix(colorMatrix, +.6f);
+                    fancyBlurFilter = new ColorMatrixColorFilter(colorMatrix);
+                }
+                blurImageReceiver.setColorFilter(fancyBlurFilter);
+                if (view != null) view.invalidate();
+            });
         }
 
         private final Path clipPath = new Path();
@@ -7130,6 +7251,8 @@ public class RichMessageLayout {
                 blurImageReceiver.setImageCoords(x, y, w, h);
                 blurImageReceiver.setAlpha(imageReceiver.getCurrentAlpha());
                 blurImageReceiver.draw(canvas);
+            } else if (imageReceiver.hasBitmapImage()) {
+                RichMediaItem.drawBlurFallback(canvas, x, y, x + w, y + h, imageReceiver.getCurrentAlpha());
             }
             final SpoilerEffect2 effect = root.getMediaSpoilerEffect();
             if (effect != null) {
@@ -7355,6 +7478,8 @@ public class RichMessageLayout {
             imageReceiver.onDetachedFromWindow();
             blurImageReceiver.onDetachedFromWindow();
             blurSource = null;
+            blurPending = false;
+            blurGeneration++;
             DownloadController.getInstance(root.currentAccount).removeLoadingFileObserver(this);
         }
 
@@ -7423,6 +7548,8 @@ public class RichMessageLayout {
         protected void applyImage(boolean allowMedia) {
             if (photo == null || sizeFull == null) return;
             final ImageLocation thumbLoc = strippedSize != null ? ImageLocation.getForPhoto(strippedSize, photo) : null;
+            // same stripped thumb key with and without the full image, so starting a download keeps the thumb
+            imageReceiver.setStrippedLocation(ImageLocation.getForPhoto(sizeFull, photo));
             if (allowMedia) {
                 imageReceiver.setImage(
                     null, null,
@@ -7548,6 +7675,7 @@ public class RichMessageLayout {
             if (document == null) return;
             final ImageLocation thumbLoc = strippedThumb != null ? ImageLocation.getForDocument(strippedThumb, document) : null;
             final ImageLocation imageLoc = previewThumb != null ? ImageLocation.getForDocument(previewThumb, document) : null;
+            imageReceiver.setStrippedLocation(ImageLocation.getForDocument(document));
             if (allowMedia && isVideo && (allowAutoplay() || mediaForced)) {
                 imageReceiver.setAllowStartAnimation(true);
                 imageReceiver.setAutoRepeat(1);
@@ -8409,6 +8537,8 @@ public class RichMessageLayout {
         public final ImageReceiver imageReceiver = new ImageReceiver();
         public final ImageReceiver blurImageReceiver = new ImageReceiver();
         private Bitmap blurSource;
+        private boolean blurPending;
+        private int blurGeneration;
         private static ColorMatrixColorFilter fancyBlurFilter;
         public RadialProgress2 radialProgress;
 
@@ -8621,6 +8751,8 @@ public class RichMessageLayout {
             imageReceiver.onDetachedFromWindow();
             blurImageReceiver.onDetachedFromWindow();
             blurSource = null;
+            blurPending = false;
+            blurGeneration++;
             DownloadController.getInstance(root.currentAccount).removeLoadingFileObserver(this);
         }
 
@@ -8635,15 +8767,22 @@ public class RichMessageLayout {
             final Bitmap bitmap = imageReceiver.getBitmap();
             if (bitmap == null || bitmap.isRecycled()) return;
             if (bitmap == blurSource && blurImageReceiver.getBitmap() != null) return;
-            blurSource = bitmap;
-            blurImageReceiver.setImageBitmap(Utilities.stackBlurBitmapMax(bitmap, false));
-            if (fancyBlurFilter == null) {
-                final ColorMatrix colorMatrix = new ColorMatrix();
-                AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .9f);
-                AndroidUtilities.adjustSaturationColorMatrix(colorMatrix, +.6f);
-                fancyBlurFilter = new ColorMatrixColorFilter(colorMatrix);
-            }
-            blurImageReceiver.setColorFilter(fancyBlurFilter);
+            if (blurPending) return;
+            final int generation = ++blurGeneration;
+            blurPending = RichMediaItem.blurAsync(bitmap, blurred -> {
+                if (generation != blurGeneration) return;
+                blurPending = false;
+                blurSource = bitmap;
+                blurImageReceiver.setImageBitmap(blurred);
+                if (fancyBlurFilter == null) {
+                    final ColorMatrix colorMatrix = new ColorMatrix();
+                    AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .9f);
+                    AndroidUtilities.adjustSaturationColorMatrix(colorMatrix, +.6f);
+                    fancyBlurFilter = new ColorMatrixColorFilter(colorMatrix);
+                }
+                blurImageReceiver.setColorFilter(fancyBlurFilter);
+                if (parentView != null) parentView.invalidate();
+            });
         }
 
         public void updateButtonState(View view, boolean animated) {
@@ -8815,6 +8954,8 @@ public class RichMessageLayout {
                 blurImageReceiver.setImageCoords(x, y, w, h);
                 blurImageReceiver.setAlpha(imageReceiver.getCurrentAlpha());
                 blurImageReceiver.draw(canvas);
+            } else if (imageReceiver.hasBitmapImage()) {
+                RichMediaItem.drawBlurFallback(canvas, x, y, x + w, y + h, imageReceiver.getCurrentAlpha());
             }
             final SpoilerEffect2 effect = root.getMediaSpoilerEffect();
             if (effect != null) {
@@ -9646,6 +9787,13 @@ public class RichMessageLayout {
         private ButtonBounce checkboxBounce;
 
         public MultiLayoutTypingAnimator typingAnimator;
+        /** The typing run of a streaming draft this block is in, see {@link MultiLayoutTypingAnimator.Block#getTypingSegment}. */
+        public String typingSegment;
+        /** In a pageBlockGroup with no_animate: shown at once, not typed. */
+        public boolean typingDisabled;
+
+        @Override public String getTypingSegment() { return typingSegment; }
+        @Override public boolean isTypingDisabled() { return typingDisabled; }
 
         public RichDetailsBlock parentDetails;
 

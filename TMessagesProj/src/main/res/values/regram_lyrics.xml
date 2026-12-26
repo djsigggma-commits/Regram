@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEPlayerLyricsSource">Lyrics source</string>
+    <string name="OEPlayerLyricsAutomatic">Automatic</string>
+    <string name="OEPlayerLyricsCurrentSource">Current: %1$s</string>
+    <string name="OEPlayerLyricsNoSource">no lyrics</string>
+    <string name="OEPlayerLyricsSourcesConsent">Online search sends the track title and artist to the selected service. Automatic mode can query LRCLIB, lrcmux, Better Lyrics, Paxsenix, Binimum, LyricsPlus, NetEase, YouTube Music, Yandex Music, Genius and Apple Music search. Some services may require sign-in or be unavailable in your region; this player does not bypass these restrictions.</string>
+</resources>

@@ -1,0 +1,19 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/ui/RegramCreditsActivity.java",
+      "before_sha256": "33e16fea9d5b566ae7d332b701aa6fbc5e405c88b5b38fdb82c9bba8dfbf711e",
+      "sha256": "243168bd1e872ac151ff7a9aa0df88479500186e4f8986255448ba9cb6ca7833"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/strings_regram.xml",
+      "before_sha256": "daadb5c0de7fe6ca232ba2a716d894c7ad4a7241873525c594b6a84cf7bb47b4",
+      "sha256": "cd8b243b82866c4fd0c04458a9b90ec5557bcd28f83f569125931929adbe243c"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru-rRU/strings_regram.xml",
+      "before_sha256": "855f855548c86d3aa897c630a29c86f2ebd759cdf9611aabf1feb6440b5d71cd",
+      "sha256": "9cb6adf1d6d31f185b6cca22af9ba605ca70503166e1ab1110026a60b22b6364"
+    }
+  ]
+}

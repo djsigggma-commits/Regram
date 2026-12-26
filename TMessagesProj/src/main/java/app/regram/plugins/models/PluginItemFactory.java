@@ -6,6 +6,7 @@ import android.widget.FrameLayout;
 
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.chaquo.python.Kwarg;
 import com.chaquo.python.PyObject;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -16,6 +17,8 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
+
+import app.regram.plugins.PluginRuntime;
 
 public class PluginItemFactory extends UItem.UItemFactory<FrameLayout> {
 
@@ -116,12 +119,17 @@ public class PluginItemFactory extends UItem.UItemFactory<FrameLayout> {
             return;
         }
         View child = null;
+        PluginRuntime.enterPython();
         try {
-            PyObject built = py.callAttr("build_view", container.getContext(), divider,
-                    item.object2);
+            PyObject built = item.object2 instanceof PyObject
+                    ? py.callAttr("build_view", container.getContext(), divider,
+                            new Kwarg("args", item.object2))
+                    : py.callAttr("build_view", container.getContext(), divider);
             child = built == null ? null : built.toJava(View.class);
         } catch (Throwable t) {
             FileLog.e("PluginItemFactory: build_view failed", t);
+        } finally {
+            PluginRuntime.exitPython();
         }
         if (container.getChildCount() == 1 && container.getChildAt(0) == child) {
             return;

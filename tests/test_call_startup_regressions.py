@@ -36,7 +36,8 @@ def test_voip_native_factory_is_checked_before_dereferencing():
     assert 'holder.release()' in code
     assert 'GetArrayLength(valueByteArray) != 256' in code
     assert 'GetArrayLength(peerTag) != 16' in code
-    assert 'const std::lock_guard<std::mutex> lock(initializationMutex)' in code
+    assert 'static std::once_flag webrtcInitOnce;' in code
+    assert 'std::call_once(webrtcInitOnce, initWebRTCOnce, env);' in code
     init = code.split('void initWebRTC', 1)[1].split('extern "C"', 1)[0]
     assert init.index('webrtcLoaded = true') > init.index('FinalStateInitMethod =')
     assert '"Unknown data saving constant: " + std::to_string(dataSaving)' in code

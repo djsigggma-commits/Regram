@@ -1,0 +1,16 @@
+<resources>
+    <string name="RegramPlays">Listening history</string>
+    <string name="RegramMostPlayed">Most played</string>
+    <string name="RegramMostPlayedHint">Ranked by starts in the last 500 entries, including repeats. Ties are sorted by the latest start. Tap to play or pause a song.</string>
+    <string name="RegramPlaysHint">The last 500 starts on this device, including repeats. Before this update, only the last start of each song was saved. Tap to play or pause. Hold an entry to remove it.</string>
+    <string name="RegramNoPlays">No music played yet.</string>
+    <string name="RegramForgetPlay">Remove this entry from history?</string>
+    <string name="RegramChanges">Settings history</string>
+    <string name="RegramRecordChanges">Record changes</string>
+    <string name="RegramChangesHint">Up to 40 recent changes to appearance, message swipes, bubbles and selected chat controls. Stored on this device only. Tap an entry to review or undo it. Turning recording off keeps existing entries.</string>
+    <string name="RegramNoRecordedChanges">No recorded changes yet.</string>
+    <string name="RegramClearChangesHint">Delete the local change history without changing your settings? This cannot be undone.</string>
+    <string name="RegramChangeStale">One or more settings have changed since then. Undo the newer changes first.</string>
+    <string name="RegramSwipeIn">Incoming message swipe</string>
+    <string name="RegramSwipeOut">Outgoing message swipe</string>
+</resources>

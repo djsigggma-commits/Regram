@@ -42,7 +42,7 @@ public class HttpClient { public static HttpClient INSTANCE=new HttpClient();
 public class VoskModels { public static VoskModel forCurrentLocale(String a,String b){return null;}
  public static VoskModel[] all(){return new VoskModel[0];} }''',
         'app/regram/speech/VoskTranscriber.java': '''package app.regram.speech;
-public class VoskTranscriber { public static void releaseModel(){} }''',
+public class VoskTranscriber { public static void releaseModel(){} public static void afterRelease(Runnable r){r.run();} }''',
         'okhttp3/Request.java': '''package okhttp3;
 public class Request {public static class Builder {public Builder url(String u){return this;}
  public Request build(){return new Request();}} }''',

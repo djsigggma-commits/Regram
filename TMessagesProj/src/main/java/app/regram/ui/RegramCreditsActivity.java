@@ -28,13 +28,13 @@ import tw.nekomimi.nekogram.ui.cells.HeaderCell;
 public class RegramCreditsActivity extends BaseNekoSettingsActivity {
     private static final int TYPE_ART = 100;
     private static final String[] CREATORS = {
-            "@ihufe", "@lime_2612", "@atb_ptzhn", "@croweer"
+            "@ihufe", "@lime_2612", "@atb_ptzhn"
     };
     private static final String[] SOURCES = {
             "@nagramxf", "@exteraless", "@inugram", "@exteragram", "@ayugram"
     };
     private static final int[] ROLES = {
-            R.string.RegramDesigner, R.string.RegramCoder1, R.string.RegramCoder2, R.string.RegramSmm
+            R.string.RegramDesigner, R.string.RegramCoder1, R.string.RegramCoder2
     };
 
     private int artRow;
@@ -45,6 +45,7 @@ public class RegramCreditsActivity extends BaseNekoSettingsActivity {
 
     private int sourcesHeaderRow;
     private int firstSourceRow;
+    private int exteraSourceRow;
     private int donationHeaderRow;
     private int mirRow;
     private int visaRow;
@@ -60,6 +61,7 @@ public class RegramCreditsActivity extends BaseNekoSettingsActivity {
         sourcesHeaderRow = addRow("regramCodeSources");
         firstSourceRow = rowCount;
         for (int i = 0; i < SOURCES.length; i++) addRow();
+        exteraSourceRow = addRow();
         donationHeaderRow = addRow("regramDonation");
         mirRow = addRow("regramDonationMir");
         visaRow = addRow("regramDonationVisa");
@@ -83,7 +85,7 @@ public class RegramCreditsActivity extends BaseNekoSettingsActivity {
             @Override
             public boolean isEnabled(RecyclerView.ViewHolder holder) {
                 int position = holder.getAdapterPosition();
-                return position == mirRow || position == visaRow
+                return position == mirRow || position == visaRow || position == exteraSourceRow
                         || position >= firstCreatorRow && position < firstCreatorRow + CREATORS.length
                             && isUsername(CREATORS[position - firstCreatorRow])
                         || position >= firstSourceRow && position < firstSourceRow + SOURCES.length
@@ -137,7 +139,9 @@ public class RegramCreditsActivity extends BaseNekoSettingsActivity {
                             getString(ROLES[index]), CREATORS[index], index != CREATORS.length - 1);
                 } else if (position >= firstSourceRow && position < firstSourceRow + SOURCES.length) {
                     int index = position - firstSourceRow;
-                    ((TextSettingsCell) holder.itemView).setText(SOURCES[index], index != SOURCES.length - 1);
+                    ((TextSettingsCell) holder.itemView).setText(SOURCES[index], true);
+                } else if (position == exteraSourceRow) {
+                    ((TextSettingsCell) holder.itemView).setTextAndValue(getString(R.string.RegramBasedOnExtera), "GitHub", false);
                 }
             }
         };
@@ -152,6 +156,8 @@ public class RegramCreditsActivity extends BaseNekoSettingsActivity {
             openUsername(CREATORS[position - firstCreatorRow]);
         } else if (position >= firstSourceRow && position < firstSourceRow + SOURCES.length) {
             openUsername(SOURCES[position - firstSourceRow]);
+        } else if (position == exteraSourceRow && getParentActivity() != null) {
+            Browser.openUrl(getParentActivity(), "https://github.com/exteraSquad/exteraGram");
         }
     }
 

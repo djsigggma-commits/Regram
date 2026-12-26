@@ -13,10 +13,10 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
-import android.graphics.Typeface;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.core.app.NotificationManagerCompat;
 import androidx.recyclerview.widget.RecyclerView;
@@ -48,11 +48,9 @@ import org.telegram.ui.LaunchActivity;
 import java.util.regex.Pattern;
 
 import app.regram.OpenExteraConfig;
-import app.regram.chats.ChatsConfig;
 import app.regram.general.GeneralConfig;
 import app.regram.general.GeneralHelper;
 import tw.nekomimi.nekogram.NekoConfig;
-import tw.nekomimi.nekogram.settings.NekoTranslatorSettingsActivity;
 import tw.nekomimi.nekogram.config.ConfigItem;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
 import tw.nekomimi.nekogram.helpers.MessageHelper;
@@ -84,18 +82,12 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
             "Z\u0334\u034d\u030c\u0301a\u0308\u0325\u0347\u0303l\u0302\u031e\u0356\u0300"
                     + "g\u0300\u035d\u0345\u0330o\u0304\u0353\u0359\u0306";
 
-    private int translateButtonRow = -1;
-    private int translateChatButtonRow = -1;
-
-    private int translateHeaderRow;
-    private int translatorRow;
-    private int translateInSheetRow;
-    private int translateDividerRow;
-
     private int generalHeaderRow;
     private int disableNumberRoundingRow;
     private int formatTimeWithSecondsRow;
     private int disableBrowserCollapseRow;
+    private int relativeLastSeenRow;
+    private int showIdAndDcRow;
     private int inAppVibrationRow;
     private int disableNotificationDelayRow;
     private int filterZalgoRow;
@@ -112,36 +104,10 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
     private int dnsTypeRow;
     private int customDoHRow;
     private int liveProxyPingRow;
-    private int networkDividerRow;
-
-    private int storageHeaderRow;
     private int saveToChatSubfolderRow;
     private int savePathRow;
     private int storageDividerRow;
 
-    private int botPrivacyHeaderRow;
-    private int botPrivacyAccountRow;
-    private int botPrivacyInfoRow;
-
-    private int profileHeaderRow;
-    private int relativeLastSeenRow;
-    private int hidePhoneRow;
-    private int showIdAndDcRow;
-    private int profileDividerRow;
-
-    private int archiveHeaderRow;
-    private int sortByUnreadRow;
-    private int unlimitedPinnedRow;
-    private int hideArchiveRow;
-    private int archiveOnPullRow;
-    private int disableUnarchiveSwipeRow;
-    private int archiveDividerRow;
-
-    private int mapsHeaderRow;
-    private int mapProviderRow;
-    private int mapDriftingFixRow;
-    private int mapPreviewRow;
-    private int mapsDividerRow;
     private int notificationsHeaderRow;
     private int pushServiceTypeRow;
     private int pushGatewayRow;
@@ -151,6 +117,12 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
     private int batteryOptimizationRow;
     private int glyphRow;
     private int notificationsDividerRow;
+
+    private int mapsHeaderRow;
+    private int mapProviderRow;
+    private int mapDriftingFixRow;
+    private int mapPreviewRow;
+    private int mapsDividerRow;
 
     /** Момент «пять минут назад» для живого примера в строке Relative Last Seen. */
     private int fiveMinutesAgo;
@@ -170,15 +142,12 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
     protected void updateRows() {
         super.updateRows();
 
-        translateHeaderRow = addRow("translateHeader");
-        translatorRow = addRow("translator");
-        translateInSheetRow = addRow("translateInSheet");
-        translateDividerRow = addRow();
-
         generalHeaderRow = addRow("generalHeader");
         disableNumberRoundingRow = addRow("disableNumberRounding");
         formatTimeWithSecondsRow = addRow("formatTimeWithSeconds");
         disableBrowserCollapseRow = addRow(NekoConfig.regramDisableBrowserCollapse.key);
+        relativeLastSeenRow = addRow("relativeLastSeen");
+        showIdAndDcRow = addRow("showIdAndDc");
         inAppVibrationRow = addRow("inAppVibration");
         disableNotificationDelayRow = addRow("disableNotificationDelay");
         filterZalgoRow = addRow("filterZalgo");
@@ -195,38 +164,9 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
         dnsTypeRow = addRow("dnsType", "DnsType");
         customDoHRow = NekoConfig.dnsType.Int() == NekoConfig.DNS_TYPE_CUSTOM_DOH ? addRow("customDoH", "CustomDoH") : -1;
         liveProxyPingRow = addRow(NekoConfig.regramLiveProxyPing.key);
-        networkDividerRow = addRow();
-
-        storageHeaderRow = addRow("storageHeader");
         saveToChatSubfolderRow = addRow("saveToChatSubfolder", "SaveToChatSubfolder");
         savePathRow = addRow("savePath");
         storageDividerRow = addRow();
-
-        botPrivacyHeaderRow = addRow("botPrivacyHeader");
-        botPrivacyAccountRow = addRow("botPrivacyAccount", "OEBotPrivacyAccount");
-        botPrivacyInfoRow = addRow();
-
-        profileHeaderRow = addRow("profileHeader");
-        relativeLastSeenRow = addRow("relativeLastSeen");
-        hidePhoneRow = addRow("hidePhone");
-        showIdAndDcRow = addRow("showIdAndDc");
-        profileDividerRow = addRow();
-
-        archiveHeaderRow = addRow("archiveHeader");
-        sortByUnreadRow = addRow("sortByUnread", "SortByUnread");
-        unlimitedPinnedRow = addRow("unlimitedPinnedDialogs", "UnlimitedPinnedDialogs");
-        hideArchiveRow = addRow("hideArchive");
-        // Когда архив скрыт, строка уходит целиком: «открывать архив потягиванием»
-        // нечего, если папки архива нет в списке.
-        archiveOnPullRow = NaConfig.INSTANCE.getHideArchive().Bool() ? -1 : addRow("archiveOnPull");
-        disableUnarchiveSwipeRow = addRow("disableUnarchiveSwipe");
-        archiveDividerRow = addRow();
-
-        mapsHeaderRow = addRow("mapsHeader");
-        mapProviderRow = addRow("mapProvider");
-        mapDriftingFixRow = NekoConfig.useOSMDroidMap.Bool() ? -1 : addRow("mapDriftingFix");
-        mapPreviewRow = addRow("mapPreview");
-        mapsDividerRow = addRow();
 
         notificationsHeaderRow = addRow("notificationsHeader");
         pushServiceTypeRow = addRow("pushServiceType", "PushServiceType");
@@ -238,8 +178,14 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
         notificationBubblesRow = addRow("disableNotificationBubbles");
         pushStatusRow = addRow("pushStatus");
         batteryOptimizationRow = addRow("batteryOptimization");
-        glyphRow = Build.MANUFACTURER.equalsIgnoreCase("Nothing") ? addRow("glyph") : -1;
+        glyphRow = app.regram.glyph.GlyphController.getInstance().isSupported() ? addRow("glyph") : -1;
         notificationsDividerRow = addRow();
+
+        mapsHeaderRow = addRow("mapsHeader");
+        mapProviderRow = addRow("mapProvider");
+        mapDriftingFixRow = NekoConfig.useOSMDroidMap.Bool() ? -1 : addRow("mapDriftingFix");
+        mapPreviewRow = addRow("mapPreview");
+        mapsDividerRow = addRow();
     }
 
     @Override
@@ -272,80 +218,6 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
         return new ListAdapter(context);
     }
 
-    private void setBotPrivacyMode(boolean useSelectedAccount, boolean alwaysAsk) {
-        GeneralConfig.botPrivacyEnabled.setConfigBool(useSelectedAccount && !alwaysAsk);
-        GeneralConfig.botPrivacyAlwaysAsk.setConfigBool(alwaysAsk);
-        if (listAdapter != null) {
-            listAdapter.notifyItemChanged(botPrivacyAccountRow);
-            listAdapter.notifyItemChanged(botPrivacyInfoRow);
-        }
-    }
-
-    private CharSequence botPrivacyValue() {
-        if (GeneralConfig.botPrivacyAlwaysAsk.Bool()) {
-            return getString(R.string.OEBotPrivacyAlwaysAsk);
-        }
-        if (!GeneralConfig.botPrivacyEnabled.Bool()) {
-            return getString(R.string.OEBotPrivacyOff);
-        }
-        return app.regram.privacy.BotAccountRouter.accountName(app.regram.privacy.BotAccountRouter.configuredAccount());
-    }
-
-    private void showBotPrivacyDialog() {
-        if (getParentActivity() == null) {
-            return;
-        }
-        java.util.ArrayList<Integer> accounts = new java.util.ArrayList<>();
-        java.util.ArrayList<Long> identities = new java.util.ArrayList<>();
-        java.util.ArrayList<CharSequence> titles = new java.util.ArrayList<>();
-        titles.add(getString(R.string.OEBotPrivacyOff));
-        titles.add(getString(R.string.OEBotPrivacyAlwaysAsk));
-        for (int account : app.regram.privacy.BotAccountRouter.accounts()) {
-            if (tw.nekomimi.nekogram.helpers.PasscodeHelper.isAccountHidden(account)) {
-                continue;
-            }
-            accounts.add(account);
-            identities.add(org.telegram.messenger.UserConfig.getInstance(account).getClientUserId());
-            titles.add(app.regram.privacy.BotAccountRouter.accountName(account));
-        }
-        int[] icons = new int[titles.size()];
-        java.util.Arrays.fill(icons, R.drawable.msg_openprofile);
-        icons[0] = R.drawable.msg_cancel;
-        icons[1] = R.drawable.msg_help;
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-        builder.setTitle(getString(R.string.OEBotPrivacyAccount));
-        builder.setItems(titles.toArray(new CharSequence[0]), icons, (dialog, which) -> {
-            if (which == 0) {
-                setBotPrivacyMode(false, false);
-            } else if (which == 1) {
-                setBotPrivacyMode(false, true);
-            } else {
-                int index = which - 2;
-                int account = accounts.get(index);
-                if (org.telegram.messenger.UserConfig.isValidAccount(account)
-                        && !tw.nekomimi.nekogram.helpers.PasscodeHelper.isAccountHidden(account)
-                        && org.telegram.messenger.UserConfig.getInstance(account).getClientUserId() == identities.get(index)) {
-                    GeneralConfig.botPrivacyUserId.setConfigLong(identities.get(index));
-                    setBotPrivacyMode(true, false);
-                }
-            }
-        });
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        AlertDialog dialog = builder.create();
-        showDialog(dialog);
-        int selected = 0;
-        if (GeneralConfig.botPrivacyAlwaysAsk.Bool()) {
-            selected = 1;
-        } else if (GeneralConfig.botPrivacyEnabled.Bool()) {
-            int configured = accounts.indexOf(app.regram.privacy.BotAccountRouter.configuredAccount());
-            selected = configured >= 0 ? configured + 2 : -1;
-        }
-        if (selected >= 0) {
-            int accent = getThemedColor(Theme.key_windowBackgroundWhiteBlueText);
-            dialog.setItemColor(selected, accent, accent);
-        }
-    }
-
     /** Перерисовать экраны под нами. */
     private void rebuildAll() {
         if (getParentLayout() != null) {
@@ -355,15 +227,6 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
 
     @Override
     protected void onItemClick(View view, int position, float x, float y) {
-        if (position == botPrivacyAccountRow) {
-            showBotPrivacyDialog();
-            return;
-        }
-        if (position == translatorRow) {
-            presentFragment(new NekoTranslatorSettingsActivity());
-            return;
-        }
-
         if (position == glyphRow) {
             presentFragment(new OpenExteraGlyphActivity());
             return;
@@ -453,28 +316,14 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
             item = NaConfig.INSTANCE.getZalgoFilter();
         } else if (position == uploadBoostRow) {
             item = NekoConfig.uploadBoost;
-        } else if (position == hidePhoneRow) {
-            item = NekoConfig.hidePhone;
-        } else if (position == hideArchiveRow) {
-            item = NaConfig.INSTANCE.getHideArchive();
-        } else if (position == archiveOnPullRow) {
-            item = NekoConfig.openArchiveOnPull;
-        } else if (position == disableUnarchiveSwipeRow) {
-            item = NaConfig.INSTANCE.getDoNotUnarchiveBySwipe();
         } else if (position == useIPv6Row) {
             item = NekoConfig.useIPv6;
         } else if (position == saveToChatSubfolderRow) {
             item = NaConfig.INSTANCE.getSaveToChatSubfolder();
-        } else if (position == sortByUnreadRow) {
-            item = NaConfig.INSTANCE.getSortByUnread();
         } else if (position == residentNotificationRow) {
             item = NaConfig.INSTANCE.getPushServiceTypeInAppDialog();
         } else if (position == notificationBubblesRow) {
             item = NekoConfig.disableNotificationBubbles;
-        } else if (position == translateInSheetRow) {
-            item = ChatsConfig.translateInSheet;
-        } else if (position == unlimitedPinnedRow) {
-            item = NekoConfig.unlimitedPinnedDialogs;
         }
 
         if (item == null) {
@@ -487,12 +336,6 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
             ((TextCheckCell) view).setChecked(shown);
         }
 
-        if (position == translateButtonRow || position == translateChatButtonRow) {
-            // Поиск по настройкам переиндексируется, экраны пересобираются — пункт
-            // «Translate» появляется и исчезает в меню сообщения.
-            getNotificationCenter().postNotificationName(NotificationCenter.updateSearchSettings);
-            rebuildAll();
-        }
         if (position == formatTimeWithSecondsRow) {
             LocaleController.getInstance().recreateFormatters();
             rebuildAll();
@@ -511,33 +354,8 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
             ((TextCheckCell) view).setValueText(
                     LocaleController.formatDateOnline(fiveMinutesAgo, new boolean[1], new boolean[1]));
         }
-        if (position == hidePhoneRow) {
-            getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
-            rebuildAll();
-        }
-        if (position == sortByUnreadRow) {
-            getMessagesController().sortDialogs(null);
-            getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload, true);
-        }
         if (position == residentNotificationRow) {
             showRestartHint();
-        }
-        if (position == hideArchiveRow) {
-            // Папка архива пересобирается сразу.
-            getMessagesController().checkArchiveFolder();
-            getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload, true);
-            // Со скрытым архивом строке «открывать архив потягиванием» нечего открывать,
-            // она уходит из списка — но с анимацией: notifyDataSetChanged её убивает,
-            // и строка исчезает рывком.
-            final int wasPullRow = archiveOnPullRow;
-            updateRows();
-            if (listAdapter != null) {
-                if (archiveOnPullRow == -1) {
-                    listAdapter.notifyItemRemoved(wasPullRow);
-                } else {
-                    listAdapter.notifyItemInserted(archiveOnPullRow);
-                }
-            }
         }
     }
 
@@ -638,6 +456,12 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         container.addView(editText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 24f, 0f, 24f, 4f));
+        TextView hintView = new TextView(context);
+        hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        hintView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        hintView.setText(getString(R.string.OEGeneralSavePathAllowedChars));
+        container.addView(hintView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
                 LayoutHelper.WRAP_CONTENT, 24f, 0f, 24f, 10f));
 
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -754,6 +578,7 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                 AndroidUtil.setPushService(false);
             } else {
                 NaConfig.INSTANCE.getPushServiceTypeInAppDialog().setConfigBool(false);
+                AndroidUtil.clearInAppPush();
             }
             updateRows();
             if (listAdapter != null) {
@@ -963,24 +788,14 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
             switch (holder.getItemViewType()) {
                 case TYPE_HEADER: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
-                    if (position == botPrivacyHeaderRow) {
-                        cell.setText(getString(R.string.FilterBots));
-                    } else if (position == translateHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralTranslateHeader));
-                    } else if (position == mapsHeaderRow) {
+                    if (position == mapsHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralMapsHeader));
                     } else if (position == notificationsHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralNotificationsHeader));
                     } else if (position == generalHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralSectionHeader));
                     } else if (position == speedHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralNetworkSpeedHeader));
-                    } else if (position == storageHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralStorageHeader));
-                    } else if (position == profileHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralProfileHeader));
-                    } else if (position == archiveHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralArchiveHeader));
+                        cell.setText(getString(R.string.OEGeneralSpeedHeader));
                     } else if (position == networkHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralNetworkHeader));
                     }
@@ -998,8 +813,9 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                 case TYPE_CHECK: {
                     TextCheckCell cell = (TextCheckCell) holder.itemView;
                     if (position == mapDriftingFixRow) {
-                        cell.setTextAndCheck(getString(R.string.OEGeneralMapDriftingFix),
-                                NekoConfig.mapDriftingFixForGoogleMaps.Bool(), true);
+                        cell.setTextAndValueAndCheck(getString(R.string.OEGeneralMapDriftingFix),
+                                getString(R.string.OEGeneralMapDriftingFixInfo),
+                                NekoConfig.mapDriftingFixForGoogleMaps.Bool(), false, true);
                     } else if (position == disableNumberRoundingRow) {
                         cell.setTextAndValueAndCheck(getString(R.string.OEGeneralDisableNumberRounding),
                                 getString(R.string.OEGeneralDisableNumberRoundingValue),
@@ -1028,30 +844,11 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                         cell.setTextAndValueAndCheck(getString(R.string.RegramNoPreloadRepeatOne),
                                 getString(R.string.RegramNoPreloadRepeatOneInfo),
                                 NekoConfig.regramNoPreloadRepeatOne.Bool(), false, true);
-                    } else if (position == translateInSheetRow) {
-                        cell.setTextAndValueAndCheck(getString(R.string.OEChatsTranslateInSheet),
-                                getString(R.string.OEChatsTranslateInSheetInfo), ChatsConfig.translateInSheet.Bool(), true, false);
-                    } else if (position == unlimitedPinnedRow) {
-                        cell.setTextAndValueAndCheck(getString(R.string.UnlimitedPinnedDialogs),
-                                getString(R.string.UnlimitedPinnedDialogsAbout),
-                                NekoConfig.unlimitedPinnedDialogs.Bool(), true, true);
                     } else if (position == relativeLastSeenRow) {
                         // Значение строки — живой пример «был(а) 5 минут назад».
                         cell.setTextAndValueAndCheck(getString(R.string.OEGeneralRelativeLastSeen),
                                 LocaleController.formatDateOnline(fiveMinutesAgo, new boolean[1], new boolean[1]),
                                 OpenExteraConfig.relativeLastSeen.Bool(), false, true);
-                    } else if (position == hidePhoneRow) {
-                        cell.setTextAndCheck(getString(R.string.OEGeneralHidePhone),
-                                NekoConfig.hidePhone.Bool(), true);
-                    } else if (position == hideArchiveRow) {
-                        cell.setTextAndCheck(getString(R.string.OEGeneralHideArchive),
-                                NaConfig.INSTANCE.getHideArchive().Bool(), true);
-                    } else if (position == archiveOnPullRow) {
-                        cell.setTextAndCheck(getString(R.string.OEGeneralArchiveOnPull),
-                                NekoConfig.openArchiveOnPull.Bool(), true);
-                    } else if (position == disableUnarchiveSwipeRow) {
-                        cell.setTextAndCheck(getString(R.string.OEGeneralDisableUnarchiveSwipe),
-                                NaConfig.INSTANCE.getDoNotUnarchiveBySwipe().Bool(), false);
                     } else if (position == useIPv6Row) {
                         cell.setTextAndCheck(getString(R.string.IPv6),
                                 NekoConfig.useIPv6.Bool(), true);
@@ -1062,9 +859,6 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                     } else if (position == saveToChatSubfolderRow) {
                         cell.setTextAndCheck(getString(R.string.SaveToChatSubfolder),
                                 NaConfig.INSTANCE.getSaveToChatSubfolder().Bool(), true);
-                    } else if (position == sortByUnreadRow) {
-                        cell.setTextAndCheck(getString(R.string.SortByUnread),
-                                NaConfig.INSTANCE.getSortByUnread().Bool(), true);
                     } else if (position == residentNotificationRow) {
                         cell.setTextAndCheck(getString(R.string.PushServiceTypeInAppDialog),
                                 NaConfig.INSTANCE.getPushServiceTypeInAppDialog().Bool(), true);
@@ -1076,9 +870,7 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                 }
                 case TYPE_SETTINGS: {
                     TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                    if (position == translatorRow) {
-                        cell.setText(getString(R.string.TranslatorSettings), true);
-                    } else if (position == glyphRow) {
+                    if (position == glyphRow) {
                         cell.setText(getString(R.string.OEGlyphTitle), false);
                     } else if (position == pushStatusRow) {
                         cell.setTextAndValue(getString(R.string.OEGeneralPushStatus),
@@ -1109,9 +901,7 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                         int type = NaConfig.INSTANCE.getIdDcType().Int();
                         CharSequence[] options = idOptions();
                         cell.setTextAndValue(getString(R.string.OEGeneralShowIdAndDc),
-                                options[type < 0 || type >= options.length ? 0 : type], false);
-                    } else if (position == botPrivacyAccountRow) {
-                        cell.setTextAndValue(getString(R.string.OEBotPrivacyAccount), botPrivacyValue(), false);
+                                options[type < 0 || type >= options.length ? 0 : type], true);
                     } else if (position == dnsTypeRow) {
                         CharSequence[] options = dnsTypeOptions();
                         int type = NekoConfig.dnsType.Int();
@@ -1133,10 +923,7 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                 }
                 case TYPE_INFO_PRIVACY: {
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
-                    boolean bottom = position == notificationsDividerRow;
-                    if (position == mapsDividerRow) {
-                        cell.setText(getString(R.string.OEGeneralUseOsmMapInfo));
-                    } else if (position == notificationsDividerRow) {
+                    if (position == notificationsDividerRow) {
                         cell.setText(getString(R.string.OEGeneralNotificationsInfo));
                     } else if (position == generalDividerRow) {
                         cell.setText(LocaleController.formatString(R.string.OEGeneralFilterZalgoInfo,
@@ -1145,15 +932,9 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
                         cell.setText(getString(R.string.OEGeneralSpeedBoostInfo));
                     } else if (position == storageDividerRow) {
                         cell.setText(getSavePathInfo());
-                    } else if (position == botPrivacyInfoRow) {
-                        cell.setText(getString(GeneralConfig.botPrivacyAlwaysAsk.Bool() ? R.string.OEBotPrivacyAskPrivacyInfo : R.string.OEBotPrivacyInfo));
-                    } else if (position == profileDividerRow) {
-                        cell.setText(getString(R.string.OEGeneralShowIdAndDcInfo));
-                    } else if (position == archiveDividerRow) {
-                        cell.setText(getString(R.string.OEGeneralDisableUnarchiveSwipeInfo));
                     }
                     cell.setBackground(Theme.getThemedDrawable(mContext,
-                            bottom ? R.drawable.greydivider_bottom : R.drawable.greydivider,
+                            R.drawable.greydivider,
                             Theme.key_windowBackgroundGrayShadow));
                     break;
                 }
@@ -1162,32 +943,25 @@ public class OpenExteraGeneralActivity extends BaseNekoSettingsActivity {
 
         @Override
         public int getItemViewType(int position) {
-            if (position == botPrivacyHeaderRow || position == mapsHeaderRow || position == notificationsHeaderRow
-                    || position == translateHeaderRow
+            if (position == mapsHeaderRow || position == notificationsHeaderRow
                     || position == generalHeaderRow || position == networkHeaderRow
-                    || position == speedHeaderRow
-                    || position == storageHeaderRow || position == profileHeaderRow
-                    || position == archiveHeaderRow) {
+                    || position == speedHeaderRow) {
                 return TYPE_HEADER;
-            } else if (position == botPrivacyInfoRow || position == mapsDividerRow
-                    || position == notificationsDividerRow
+            } else if (position == notificationsDividerRow
                     || position == generalDividerRow
                     || position == speedDividerRow
-                    || position == storageDividerRow || position == profileDividerRow
-                    || position == archiveDividerRow) {
+                    || position == storageDividerRow) {
                 return TYPE_INFO_PRIVACY;
-            } else if (position == networkDividerRow || position == translateDividerRow) {
+            } else if (position == mapsDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == downloadSpeedRow) {
                 return TYPE_SLIDE;
-            } else if (position == botPrivacyAccountRow || position == dnsTypeRow || position == customDoHRow
-                    || position == pushServiceTypeRow || position == pushGatewayRow) {
-                return TYPE_SETTINGS;
-            } else if (position == mapProviderRow || position == mapPreviewRow
+            } else if (position == dnsTypeRow || position == customDoHRow
+                    || position == pushServiceTypeRow || position == pushGatewayRow
+                    || position == mapProviderRow || position == mapPreviewRow
                     || position == pushStatusRow || position == batteryOptimizationRow
-                    || position == savePathRow
-                    || position == showIdAndDcRow
-                    || position == translatorRow || position == glyphRow) {
+                    || position == savePathRow || position == showIdAndDcRow
+                    || position == glyphRow) {
                 return TYPE_SETTINGS;
             }
             return TYPE_CHECK;

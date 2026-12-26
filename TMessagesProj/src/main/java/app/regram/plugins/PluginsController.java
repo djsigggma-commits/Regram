@@ -105,6 +105,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     private final HookTargetCache sendTargetsCache = new HookTargetCache();
     private final HookTargetCache requestTargetsCache = new HookTargetCache();
     private final Map<String, String> metadataJsonCache = new ConcurrentHashMap<>();
+    private volatile boolean substringHooksMayMatchUpdates;
     private final HookTargetCache updateTargetsCache = new HookTargetCache();
     private final HookTargetCache updatesTargetsCache = new HookTargetCache();
 
@@ -124,6 +125,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     /** Вызывается из ApplicationLoader.onCreate. Быстрый: тяжёлое уходит в фон. */
     public void init(Context context) {
+        PluginSinkGate.seedThreadOrigin();
         if (PluginSinkGate.refuseFromPlugin("init", true)) {
             return;
         }
@@ -151,7 +153,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                     .apply();
             FileLog.e("PluginsController: repeated crashes right after launch, starting in safe mode");
         }
-        if (!isSafeMode() && hasEnabledPlugin()) {
+        if (!isSafeMode() && hasEnabledPlugin(preferences)) {
             app.regram.plugins.xposed.XposedHooks.ensureReady();
         }
         watchdog.scheduleEarlyCrashReset();
@@ -166,7 +168,18 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         });
     }
 
-    private boolean hasEnabledPlugin() {
+    public static void warmUpHooks(Context context) {
+        PluginSinkGate.seedThreadOrigin();
+        final SharedPreferences prefs = context.getSharedPreferences(PluginsConstants.PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(PluginsConstants.KEY_ENGINE_ENABLED, false) || prefs.getBoolean(PluginsConstants.KEY_SAFE_MODE, false)) {
+            return;
+        }
+        if (hasEnabledPlugin(prefs)) {
+            app.regram.plugins.xposed.XposedHooks.ensureReady();
+        }
+    }
+
+    private static boolean hasEnabledPlugin(SharedPreferences preferences) {
         for (java.util.Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
             if (entry.getKey().startsWith(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX)
                     && Boolean.TRUE.equals(entry.getValue())) {
@@ -216,7 +229,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                 }
             });
         } else if (!enabled) {
-            unloadAll();
+            lifecycleThen(this::unloadAll, null);
         }
     }
 
@@ -266,6 +279,9 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void setDeveloperMode(boolean developerMode) {
+        if (PluginSinkGate.refuseFromPlugin("setDeveloperMode", false)) {
+            return;
+        }
         preferences.edit().putBoolean(PluginsConstants.KEY_DEVELOPER_MODE, developerMode).apply();
     }
 
@@ -277,6 +293,22 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     public void setCompactView(boolean value) {
         preferences.edit().putBoolean(PluginsConstants.KEY_COMPACT_VIEW, value).apply();
+    }
+
+    public PluginSortMode getSortMode() {
+        return PluginSortMode.fromName(preferences == null ? null : preferences.getString(PluginsConstants.KEY_SORT_MODE, null));
+    }
+
+    public void setSortMode(PluginSortMode mode) {
+        preferences.edit().putString(PluginsConstants.KEY_SORT_MODE, mode.name()).apply();
+    }
+
+    public boolean isSortReversed() {
+        return preferences != null && preferences.getBoolean(PluginsConstants.KEY_SORT_REVERSED, false);
+    }
+
+    public void setSortReversed(boolean value) {
+        preferences.edit().putBoolean(PluginsConstants.KEY_SORT_REVERSED, value).apply();
     }
 
     /**
@@ -314,6 +346,23 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             prefs.edit().putBoolean("plugin_pinned_" + id, true).apply();
         } else {
             prefs.edit().remove("plugin_pinned_" + id).apply();
+        }
+    }
+
+    public static boolean isPluginNew(String id) {
+        SharedPreferences prefs = getInstance().preferences;
+        return id != null && prefs != null && prefs.getBoolean(PluginsConstants.KEY_PLUGIN_NEW_PREFIX + id, false);
+    }
+
+    public static void setPluginNew(String id, boolean isNew) {
+        SharedPreferences prefs = getInstance().preferences;
+        if (id == null || prefs == null) {
+            return;
+        }
+        if (isNew) {
+            prefs.edit().putBoolean(PluginsConstants.KEY_PLUGIN_NEW_PREFIX + id, true).apply();
+        } else {
+            prefs.edit().remove(PluginsConstants.KEY_PLUGIN_NEW_PREFIX + id).apply();
         }
     }
 
@@ -397,8 +446,24 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     private void markUnconsented(String id) {
-        PluginTrustLevel.setLevel(id, PluginTrustLevel.ISOLATED);
-        PluginDenialNotice.noteUnconsented(id);
+        asEngine(() -> {
+            PluginTrustLevel.setLevel(id, PluginTrustLevel.ISOLATED);
+            PluginDenialNotice.noteUnconsented(id);
+        });
+    }
+
+    private static void asEngine(Runnable task) {
+        String previous = PluginRuntime.enter(null);
+        try {
+            task.run();
+        } finally {
+            PluginRuntime.exit(previous);
+        }
+    }
+
+    private boolean isInPluginsDir(File f) {
+        File parent = f.getAbsoluteFile().getParentFile();
+        return parent != null && parent.equals(getPluginsDir().getAbsoluteFile());
     }
 
     private static final String[] PLUGIN_FILE_EXTS = {
@@ -424,7 +489,65 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         return false;
     }
 
-    public synchronized void rescanPlugins() {
+    public void rescanPlugins() {
+        onLifecycle(() -> {
+            scanPluginsDir();
+            return null;
+        }, null);
+    }
+
+    void rescanPluginsThen(Runnable then) {
+        if (then == null) {
+            rescanPlugins();
+            return;
+        }
+        if (PythonPluginsEngine.isMainThread()) {
+            lifecycleThen(this::scanPluginsDir, then);
+            return;
+        }
+        rescanPlugins();
+        then.run();
+    }
+
+    private <T> T onLifecycle(java.util.concurrent.Callable<T> task, T pending) {
+        PythonPluginsEngine engine = PythonPluginsEngine.getInstance();
+        if (engine.isOnEngineThread()) {
+            return engine.callOnEngine(task, pending);
+        }
+        final String caller = PluginSinkGate.callingPlugin();
+        return engine.callOnEngine(() -> asCaller(caller, task), pending);
+    }
+
+    private void lifecycleThen(Runnable task, Runnable onDone) {
+        final String caller = PluginSinkGate.callingPlugin();
+        PythonPluginsEngine.getInstance().runOnEngine(() -> {
+            try {
+                asCaller(caller, () -> {
+                    task.run();
+                    return null;
+                });
+            } catch (Throwable t) {
+                FileLog.e("PluginsController: lifecycle task failed", t);
+            }
+            if (onDone != null) {
+                AndroidUtilities.runOnUIThread(onDone);
+            }
+        });
+    }
+
+    private static <T> T asCaller(String caller, java.util.concurrent.Callable<T> task) throws Exception {
+        if (caller == null) {
+            return task.call();
+        }
+        String previous = PluginRuntime.enter(caller);
+        try {
+            return task.call();
+        } finally {
+            PluginRuntime.exit(previous);
+        }
+    }
+
+    private synchronized void scanPluginsDir() {
         if (!PythonPluginsEngine.getInstance().isStarted()) {
             return;
         }
@@ -433,6 +556,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             return;
         }
         Set<String> seen = new HashSet<>();
+        Set<String> scannedPaths = new HashSet<>();
         for (File f : files) {
             if (!f.isFile() || f.getName().startsWith(".")) {
                 continue;
@@ -443,6 +567,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                     && !name.endsWith(PluginsConstants.PLUGIN_EXT_ELYX) && !name.endsWith(PluginsConstants.PLUGIN_EXT_EAF)) {
                 continue;
             }
+            scannedPaths.add(f.getAbsolutePath());
             // The settings screen rescans the directory on the UI thread. An
             // unchanged plugin needs neither a Chaquopy call nor JSON parsing.
             // Keep its runtime state, settings capability and previous load error.
@@ -521,6 +646,30 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         // Объявленные разрешения могли измениться вместе с файлом — кэш
         // эффективных прав считается от них же.
         PluginPermissions.invalidateEffectiveCache();
+        pruneMetadataCache(scannedPaths);
+    }
+
+    private void pruneMetadataCache(Set<String> livePaths) {
+        metadataJsonCache.keySet().removeIf(key -> {
+            int sizeSep = key.lastIndexOf('|', key.lastIndexOf('|') - 1);
+            return sizeSep < 0 || !livePaths.contains(key.substring(0, sizeSep));
+        });
+        SharedPreferences prefs = metadataPrefs();
+        if (prefs == null) {
+            return;
+        }
+        SharedPreferences.Editor editor = null;
+        for (String path : prefs.getAll().keySet()) {
+            if (!livePaths.contains(path)) {
+                if (editor == null) {
+                    editor = prefs.edit();
+                }
+                editor.remove(path);
+            }
+        }
+        if (editor != null) {
+            editor.apply();
+        }
     }
 
     private SharedPreferences metadataPrefs;
@@ -562,7 +711,8 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             json = readPersistedMetadata(path, cacheKey);
             if (json == null) {
                 json = PythonPluginsEngine.getInstance().readMetadataJson(path);
-                if (json != null && (json.contains("\"ok\": true") || json.contains("\"ok\":true"))) {
+                if (json != null && (json.contains("\"ok\": true") || json.contains("\"ok\":true"))
+                        && isInPluginsDir(f)) {
                     persistMetadata(path, cacheKey, json);
                 }
             }
@@ -724,7 +874,14 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     /** Пересканировать каталог и загрузить все включённые плагины (safe mode — ничего). */
     public void rescanAndLoadEnabled() {
-        rescanPlugins();
+        onLifecycle(() -> {
+            loadEnabledPlugins();
+            return null;
+        }, null);
+    }
+
+    private void loadEnabledPlugins() {
+        scanPluginsDir();
         if (isSafeMode()) {
             FileLog.d("PluginsController: safe mode, no plugins loaded");
             return;
@@ -871,6 +1028,13 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         if (PluginSinkGate.refuseFromPlugin("setPluginEnabled", true)) {
             return false;
         }
+        if (getPlugin(id) == null) {
+            return false;
+        }
+        return onLifecycle(() -> applyPluginEnabled(id, enabled), Boolean.TRUE);
+    }
+
+    private boolean applyPluginEnabled(String id, boolean enabled) {
         Plugin p = getPlugin(id);
         if (p == null) {
             return false;
@@ -894,6 +1058,12 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void setPluginEnabled(String id, boolean enabled, Utilities.Callback<String> callback) {
+        if (PluginSinkGate.refuseFromPlugin("setPluginEnabled", true)) {
+            if (callback != null) {
+                AndroidUtilities.runOnUIThread(() -> callback.run(id));
+            }
+            return;
+        }
         final PluginToggleTrace trace = PluginToggleTrace.start(id, enabled);
         final Plugin requested = id == null ? null : getPlugin(id);
         PythonPluginsEngine.getInstance().runOnEngine(() -> {
@@ -959,6 +1129,12 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void reloadPlugin(String id, Runnable onDone) {
+        if (PluginSinkGate.refuseForeign(id, "reloadPlugin")) {
+            if (onDone != null) {
+                AndroidUtilities.runOnUIThread(onDone);
+            }
+            return;
+        }
         PythonPluginsEngine.getInstance().runOnEngine(() -> {
             reloadPlugin(id);
             if (onDone != null) {
@@ -974,6 +1150,13 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         if (id == null || !PythonPluginsEngine.getInstance().isStarted()) {
             return;
         }
+        onLifecycle(() -> {
+            reloadPluginNow(id);
+            return null;
+        }, null);
+    }
+
+    private void reloadPluginNow(String id) {
         Plugin p = getPlugin(id);
         if (p == null) {
             p = restoreDetached(id);
@@ -1075,15 +1258,15 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void installPlugin(File source, boolean enable, boolean keepEnabledState, InstallCallback callback) {
+        installPlugin(source, enable, keepEnabledState, null, callback);
+    }
+
+    public void installPlugin(File source, boolean enable, boolean keepEnabledState, Runnable onRollback, InstallCallback callback) {
         final String installer = PluginSinkGate.callingPlugin();
         final boolean installerTrusted = installer != null
                 && PluginPermissions.has(installer, PluginPermissions.HOOKS);
-        fileExecutor.execute(() -> {
+        final Runnable install = () -> {
             PythonPluginsEngine engine = PythonPluginsEngine.getInstance();
-            if (!awaitEngineStarted()) {
-                deliver(callback, false, "Python engine failed to start", null);
-                return;
-            }
             String json = engine.readMetadataJson(source.getAbsolutePath());
             if (json == null) {
                 deliver(callback, false, "failed to read metadata", null);
@@ -1110,15 +1293,27 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                     ext = PluginsConstants.PLUGIN_EXT_EAF;
                 }
                 File dest = new File(getPluginsDir(), id + ext);
+                Plugin existing = getPlugin(id);
+                String previousPath = existing == null ? null : knownPaths.get(id);
+                File previousFile = previousPath == null ? null : new File(previousPath);
+                File backup = null;
+                if (previousFile != null && previousFile.isFile()) {
+                    backup = new File(appContext.getCacheDir(), "plugin_update_" + id + ".bak");
+                    copyFile(previousFile, backup);
+                    backup.setLastModified(previousFile.lastModified());
+                }
                 copyFile(source, dest);
 
-                Plugin existing = getPlugin(id);
-                if (installer != null && !installerTrusted && !installer.equals(id)) {
+                final boolean foreignInstall = installer != null && !installerTrusted && !installer.equals(id);
+                final List<String> previousGrants = foreignInstall && existing != null ? PluginPermissions.getStored(id) : null;
+                final int previousLevel = foreignInstall && existing != null ? PluginTrustLevel.getLevel(id) : PluginTrustLevel.DEFAULT;
+                if (foreignInstall) {
                     PluginPermissions.clear(id);
                     PluginTrustLevel.clear(id);
                 }
                 final boolean enabled = keepEnabledState && existing != null ? existing.enabled : enable;
-                if (existing != null && existing.loaded) {
+                final boolean existingWasLoaded = existing != null && existing.loaded;
+                if (existingWasLoaded) {
                     unregisterPluginHooks(id);
                     engine.unload(existing);
                 }
@@ -1152,14 +1347,86 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                     // Иначе упавший плагин остаётся в списке установленных: запись о нём
                     // появляется до загрузки, а загрузка только проставляет loadError.
                     final String error = p.loadError;
-                    uninstallPlugin(id);
+                    if (existing != null) {
+                        if (backup != null) {
+                            restorePreviousVersion(existing, dest, previousFile, backup);
+                            if (foreignInstall) {
+                                PluginTrustLevel.setLevel(id, previousLevel);
+                                if (previousGrants != null) {
+                                    PluginPermissions.setGranted(id, previousGrants);
+                                } else {
+                                    PluginPermissions.clear(id);
+                                }
+                            }
+                            if (onRollback != null) {
+                                onRollback.run();
+                            }
+                            if (existingWasLoaded && !isSafeMode()) {
+                                loadPluginInternal(existing);
+                            }
+                        }
+                        deliver(callback, false, error, p);
+                        return;
+                    }
+                    if (installer == null && PluginInstallHelper.isPermissionDenial(error)) {
+                        deliver(callback, false, error, p);
+                        return;
+                    }
+                    removePluginNow(id);
                     deliver(callback, false, error, null);
                     return;
+                }
+                if (backup != null) {
+                    backup.delete();
                 }
                 deliver(callback, true, null, p);
             } catch (Exception e) {
                 FileLog.e("PluginsController: install failed", e);
                 deliver(callback, false, e.getMessage(), null);
+            }
+        };
+        fileExecutor.execute(() -> {
+            if (!awaitEngineStarted()) {
+                deliver(callback, false, "Python engine failed to start", null);
+                return;
+            }
+            PythonPluginsEngine.getInstance().runOnEngine(install);
+        });
+    }
+
+    private void restorePreviousVersion(Plugin existing, File dest, File previousFile, File backup) {
+        final String id = existing.id;
+        unregisterPluginHooks(id);
+        if (!dest.equals(previousFile) && !dest.delete()) {
+            FileLog.w("PluginsController: failed to remove " + dest.getName());
+        }
+        if (!backup.renameTo(previousFile)) {
+            try {
+                copyFile(backup, previousFile);
+            } catch (Exception e) {
+                FileLog.e("PluginsController: failed to restore " + previousFile.getName(), e);
+            }
+            backup.delete();
+        }
+        existing.path = previousFile.getAbsolutePath();
+        preferences.edit().putBoolean(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX + id, existing.enabled).apply();
+        synchronized (this) {
+            knownPaths.put(id, existing.path);
+            plugins.put(id, existing);
+        }
+    }
+
+    public void uninstallPlugin(String id, Runnable onDone) {
+        if (PluginSinkGate.refuseFromPlugin("uninstallPlugin", true)) {
+            if (onDone != null) {
+                AndroidUtilities.runOnUIThread(onDone);
+            }
+            return;
+        }
+        PythonPluginsEngine.getInstance().runOnEngine(() -> {
+            uninstallPlugin(id);
+            if (onDone != null) {
+                AndroidUtilities.runOnUIThread(onDone);
             }
         });
     }
@@ -1168,6 +1435,13 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         if (PluginSinkGate.refuseFromPlugin("uninstallPlugin", true)) {
             return false;
         }
+        if (getPlugin(id) == null) {
+            return false;
+        }
+        return onLifecycle(() -> removePluginNow(id), Boolean.TRUE);
+    }
+
+    private boolean removePluginNow(String id) {
         Plugin p = getPlugin(id);
         if (p == null) {
             return false;
@@ -1184,18 +1458,19 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         }
         preferences.edit().remove(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX + id).apply();
         // Иначе переустановка того же id молча унаследует старое согласие.
-        PluginPermissions.clear(id);
-        PluginTrustLevel.clear(id);
-        PluginCapabilityScan.clear(id);
-        setPluginPinned(id, false);
-        PythonPluginsEngine.getInstance().forgetAudit(id);
+        asEngine(() -> {
+            PluginPermissions.clear(id);
+            PluginTrustLevel.clear(id);
+            PluginCapabilityScan.clear(id);
+            setPluginPinned(id, false);
+            setPluginNew(id, false);
+            PythonPluginsEngine.getInstance().forgetAudit(id);
+        });
         File f = new File(p.path);
-        // SharedPreferences plugin_settings_<id> — отдельный файл, удаляем напрямую.
-        File prefsFile = new File(appContext.getFilesDir().getParentFile(),
-                "shared_prefs/" + PluginsConstants.SETTINGS_PREFS_PREFIX + id + ".xml");
-        if (prefsFile.exists()) {
-            prefsFile.delete();
-        }
+        // SharedPreferences plugin_settings_<id> — отдельный файл.
+        final String prefsName = PluginsConstants.SETTINGS_PREFS_PREFIX + id;
+        appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().clear().commit();
+        appContext.deleteSharedPreferences(prefsName);
         PythonPluginsEngine.getInstance().invalidateSettingsMirror(id);
         return f.delete();
     }
@@ -1499,15 +1774,17 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             return;
         }
         setSafeMode(startWithSafeMode);
-        unloadAll();
-        if (!isEngineEnabled() || startWithSafeMode) {
-            return;
-        }
-        PythonPluginsEngine.getInstance().ensureStarted(appContext, ok -> {
-            if (ok) {
-                rescanAndLoadEnabled();
+        lifecycleThen(() -> {
+            unloadAll();
+            if (!isEngineEnabled() || startWithSafeMode) {
+                return;
             }
-        });
+            PythonPluginsEngine.getInstance().ensureStarted(appContext, ok -> {
+                if (ok) {
+                    rescanAndLoadEnabled();
+                }
+            });
+        }, null);
     }
 
     public void shutdown() {
@@ -1521,10 +1798,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         if (PluginSinkGate.refuseFromPlugin("shutdown", true)) {
             return;
         }
-        unloadAll();
-        if (onDone != null) {
-            AndroidUtilities.runOnUIThread(onDone);
-        }
+        lifecycleThen(this::unloadAll, onDone);
     }
 
     public static void runOnPluginsQueue(Runnable runnable) {
@@ -1568,10 +1842,26 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void deletePlugin(String pluginId, Utilities.Callback<String> callback) {
-        boolean removed = uninstallPlugin(pluginId);
-        if (callback != null) {
-            AndroidUtilities.runOnUIThread(() -> callback.run(removed ? null : pluginId));
+        if (PluginSinkGate.refuseFromPlugin("uninstallPlugin", true) || getPlugin(pluginId) == null) {
+            if (callback != null) {
+                AndroidUtilities.runOnUIThread(() -> callback.run(pluginId));
+            }
+            return;
         }
+        final String caller = PluginSinkGate.callingPlugin();
+        PythonPluginsEngine.getInstance().runOnEngine(() -> {
+            boolean removed;
+            try {
+                removed = asCaller(caller, () -> removePluginNow(pluginId));
+            } catch (Throwable t) {
+                FileLog.e("PluginsController: delete failed for " + pluginId, t);
+                removed = false;
+            }
+            if (callback != null) {
+                final boolean ok = removed;
+                AndroidUtilities.runOnUIThread(() -> callback.run(ok ? null : pluginId));
+            }
+        });
     }
 
     public void loadPluginSettings() {
@@ -1775,8 +2065,8 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
             return;
         }
         list.remove(listener);
-        if (list.isEmpty()) {
-            settingsReloadListeners.remove(pluginId);
+        if (list.isEmpty() && settingsReloadListeners.remove(pluginId, list)) {
+            PythonPluginsEngine.getInstance().releaseSettings(pluginId);
         }
     }
 
@@ -1841,6 +2131,27 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         }
         hookPriorities.merge(priorityKey(requestName, pluginId), priority, Math::max);
         invalidateHookTargets();
+    }
+
+    /** Snapshot only exact co-registrations. Sharing a target is not proof of a conflict. */
+    public List<String> sharedEventTargets() {
+        List<String> result = new ArrayList<>();
+        List<String> senders = new ArrayList<>(sendMessageHooks.keySet());
+        if (senders.size() > 1) result.add("sendMessage: " + android.text.TextUtils.join(", ", senders));
+        for (Map<String, List<String>> registry : java.util.Arrays.asList(requestHooks, requestHooksSubstring,
+                updateHooks, updatesContainerHooks)) {
+            synchronized (registry) {
+                for (var entry : registry.entrySet()) {
+                    if (entry.getValue().size() < 2) continue;
+                    String key = entry.getKey();
+                    if (key.length() > 80) key = key.substring(0, 80) + "…";
+                    result.add((registry == requestHooksSubstring ? "*" + key + "*" : key)
+                            + ": " + android.text.TextUtils.join(", ", entry.getValue()));
+                }
+            }
+        }
+        java.util.Collections.sort(result);
+        return result;
     }
 
     private static String priorityKey(String hookName, String pluginId) {
@@ -1933,6 +2244,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         app.regram.plugins.files.FilesControllerJava.unregisterAllForPlugin(pluginId);
         app.regram.plugins.intents.IntentsDispatcher.unregisterAllForPlugin(pluginId);
         app.regram.plugins.utils.ClassProxyFactory.releaseAllForPlugin(pluginId);
+        app.regram.plugins.xposed.HookFilter.releaseCaches();
     }
 
     @Override
@@ -2139,7 +2451,11 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                 if (replacement != null) {
                     response = replacement;
                 }
-                last = new HookResult(r.strategy, response);
+                Object errorReplacement = r.errorReplacement(org.telegram.tgnet.TLRPC.TL_error.class);
+                if (errorReplacement != null) {
+                    error = errorReplacement;
+                }
+                last = new HookResult(r.strategy, response, error);
             }
             if (r.isFinal()) {
                 break;
@@ -2155,11 +2471,11 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     // ---------- хуки апдейтов ----------
 
     public boolean hasAnyUpdateHooks() {
-        return !updateHooks.isEmpty() || !requestHooksSubstring.isEmpty();
+        return !updateHooks.isEmpty() || substringHooksMayMatchUpdates;
     }
 
     public boolean hasAnyUpdatesContainerHooks() {
-        return !updatesContainerHooks.isEmpty() || !requestHooksSubstring.isEmpty();
+        return !updatesContainerHooks.isEmpty() || substringHooksMayMatchUpdates;
     }
 
     /** Одиночный апдейт из MessagesController.processUpdateArray. CANCEL = не обрабатывать. */
@@ -2242,27 +2558,45 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     /** Найти пункт меню и вызвать его Python on_click с Map-контекстом. */
     public void dispatchMenuClick(String pluginId, String itemId, java.util.Map<String, Object> context) {
-        MenuItemRecord target = null;
+        MenuItemRecord target = findMenuItem(pluginId, itemId);
+        if (target != null) {
+            invokeMenuCallback(pluginId, target.onClick, context);
+        }
+    }
+
+    public boolean dispatchMenuLongClick(String pluginId, String itemId, java.util.Map<String, Object> context) {
+        MenuItemRecord target = findMenuItem(pluginId, itemId);
+        return target != null && invokeMenuCallback(pluginId, target.onLongClick, context);
+    }
+
+    private MenuItemRecord findMenuItem(String pluginId, String itemId) {
         synchronized (menuItems) {
             for (MenuItemRecord item : menuItems) {
                 if (item.pluginId.equals(pluginId) && item.itemId.equals(itemId)) {
-                    target = item;
-                    break;
+                    return item;
                 }
             }
         }
-        if (target == null || target.onClick == null || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
-            return;
+        return null;
+    }
+
+    private boolean invokeMenuCallback(String pluginId, com.chaquo.python.PyObject callback,
+                                       java.util.Map<String, Object> context) {
+        if (callback == null || org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen()) {
+            return false;
         }
         PluginsWatchdog wd = getWatchdog();
         wd.notePluginEnter(pluginId);
+        String previous = PluginRuntime.enter(pluginId);
         try {
-            target.onClick.callAttr("__call__", context);
+            callback.callAttr("__call__", context);
         } catch (Throwable t) {
             wd.handlePluginError(pluginId, t);
         } finally {
+            PluginRuntime.exit(previous);
             wd.notePluginExit(pluginId);
         }
+        return true;
     }
 
     // ---------- меню ----------
@@ -2271,6 +2605,12 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
 
     public String registerMenuItem(String pluginId, String jsonMenuItem,
                                    com.chaquo.python.PyObject onClick) {
+        return registerMenuItem(pluginId, jsonMenuItem, onClick, null);
+    }
+
+    public String registerMenuItem(String pluginId, String jsonMenuItem,
+                                   com.chaquo.python.PyObject onClick,
+                                   com.chaquo.python.PyObject onLongClick) {
         if (PluginSinkGate.refuseForeign(pluginId, "registerMenuItem")) {
             return null;
         }
@@ -2294,7 +2634,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
                 }
                 finalItemId = itemId;
                 MenuItemRecord record = new MenuItemRecord(pluginId, itemId, menuType, text, subtext,
-                        icon, condition, priority, onClick);
+                        icon, condition, priority, onClick, onLongClick);
                 menuItems.removeIf(i -> i.pluginId.equals(pluginId) && i.itemId.equals(finalItemId));
                 menuItems.add(record);
                 menuItems.sort(Comparator.comparingInt((MenuItemRecord i) -> i.priority).reversed());
@@ -2365,10 +2705,31 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     private void invalidateHookTargets() {
+        synchronized (requestHooksSubstring) {
+            boolean mayMatchUpdates = false;
+            for (String key : requestHooksSubstring.keySet()) {
+                if (substringMayMatchUpdateName(key)) {
+                    mayMatchUpdates = true;
+                    break;
+                }
+            }
+            substringHooksMayMatchUpdates = mayMatchUpdates;
+        }
         sendTargetsCache.invalidate();
         requestTargetsCache.invalidate();
         updateTargetsCache.invalidate();
         updatesTargetsCache.invalidate();
+    }
+
+    private static boolean substringMayMatchUpdateName(String key) {
+        int marker = key.indexOf("TL_");
+        if (marker < 0) {
+            return true;
+        }
+        if (marker > 0) {
+            return false;
+        }
+        return key.startsWith("TL_update") || "TL_update".startsWith(key);
     }
 
     private List<String> resolveRequestHookTargets(String requestName) {

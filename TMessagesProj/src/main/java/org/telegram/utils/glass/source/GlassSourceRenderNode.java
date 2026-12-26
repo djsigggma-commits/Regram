@@ -23,7 +23,7 @@ import org.telegram.utils.glass.fade.GlassFadeBlurredDrawable;
 import me.vkryl.core.reference.ReferenceList;
 
 @RequiresApi(api = Build.VERSION_CODES.Q)
-public final class GlassSourceRenderNode implements GlassSource, BlurredBackgroundDrawableViewFactory.DrawableOwner, GlassFadeBlurredDrawable.GlassFadeDownsampledSource {
+public class GlassSourceRenderNode implements GlassSource, BlurredBackgroundDrawableViewFactory.DrawableOwner, GlassFadeBlurredDrawable.GlassFadeDownsampledSource {
     private final GlassSource fallbackSource;
     private final RenderNode renderNode;
     private RenderNodeWithHash renderNodeWithHash;

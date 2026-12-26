@@ -1,0 +1,33 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsProxy.java",
+      "before_sha256": "5e4d34426b11a3cbf88903ba6558dc42347ad8036c7cf995d6785b5840c7f82e",
+      "sha256": "30e657cf20157a3fdb74d1f527ed6495ef97df9b93172149a555338a67158cf3"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/TgWsSettingsActivity.java",
+      "before_sha256": "c2ecdfc4d58e43c023c4e63a3495d9a7dfe70e304bfa148c3c78bd327f858abf",
+      "editor_before_header_fix_sha256": "eb52a9ba03be5d8e595e5fa9b97b03fad37298dc048b2cc91bf3ae52226d6c10",
+      "sha256": "15248a7ffcca713a9305d15a5d427ed4ca5dab3c2c7e90a399bf425f88952ec8"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_tgws.xml",
+      "before_sha256": "09c1e52952b20a698c951feae600225e1dab515518c384696c121071524fd990",
+      "sha256": "a46adbe990064cfadecfd723cd310824ee142a5ac3913d650d0dd425e09f00e5"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_tgws.xml",
+      "before_sha256": "72e9affb305a4959996d287096bb580aafa8b101117ba9ce8c0519f52e531d91",
+      "sha256": "359d995172598c369854bee6d290311332de8315b05006d317ec681c17dc585b"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsDiagnostics.java",
+      "before_sha256": "c5ac22396ceca448915d89f4f32576fc3c28fc8069f2682e187d03ad32228868",
+      "sha256": "4e001007770660af30e2332e97029a6a2ac3e71e587e9d8957706a64fa4b4165"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsEdits.java": "0c4493e2482902067b394e1ec1beab415c52073ed41b61d76783d704067caf62"
+  }
+}

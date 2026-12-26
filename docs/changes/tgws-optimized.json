@@ -1,0 +1,47 @@
+{
+  "previous_tree_sha256": "dbf8014925edb27bc18a08ff4ce21544e74531f028672751b4e7f1029468e84c",
+  "embedded_tree_sha256": "03aa17abdeae5be3897a4b525ca23b182a7db714f7eac8c3cac35bbc303bad44",
+  "new_go_files": [
+    "regram_routes.go"
+  ],
+  "before_go_sha256": {
+    "adaptive_bridge.go": "68a8cff226b1f186f76605cfef9cab83d745c301afcd4651cc0a4a445ae47075",
+    "awg_warp_config.go": "9d77f5815fe7db73b2893d43e78a6e0234ed59765e02635569594cb10e38b283",
+    "awg_warp_consumer_bootstrap.go": "dbda874bc6bdf74e8664adad7ca6b7a3a568502e92652be6dbf4041bdc9fb7ee",
+    "awg_warp_dialer.go": "79c6d3c7b348fbb14be227b7f9fddff1bbe94801fcb0307f4e5cdf4e8ed7b12f",
+    "awg_warp_export.go": "b19dad193a26b37699e374b82eb1ffc08aaabddfb86396642b3fc73c2bafd1ba",
+    "awg_warp_provisioning_export.go": "5fca4578cd9181093de4bf19e3acdfdaa1f6f5ce97e613211f51e6b68f711c31",
+    "awg_warp_route_runtime.go": "d2cf9b26186c15f059d35cb94ce10d30fe8d7a3347f48fa122efc8970ca96530",
+    "flowseal_websocket_tls_profiles.go": "d6d82254f841c1dac056e79c970979680e9f4b7a9a704be30866e91262068abb",
+    "flowseal_websocket_utls.go": "093ecc095a99cf7c14cb29fcdf14b2a919536cda2ea844aa25140b424eca1e31",
+    "mtproto_awg_route.go": "ac8bba17aa1fad8558c0390ef5428fdd5d84059ee11ef776249e2fa4e679682e",
+    "mtproto_websocket_frames.go": "3b247838b85f0ec59d88ae322d0cb8f0923bbfae2e8c6959de7093c48e04f6d0",
+    "mtproto_websocket_frames_test.go": "3cd00d1c257e25a0d876dda79dd0ab1cf33aa482cb5d8c336cc514a0cc5724e8",
+    "mtproto_ws_route.go": "1d9d3071b410f6136c1ed029b46e902846957be11d90134c0c78c304123f49a8",
+    "mtproto_ws_route_test.go": "964748728ead8017b2a21729a10e21b559767eaa65a34aafd6ba6a6b772b4b35",
+    "mtproxyfrontend/runtime.go": "127eadee20b3ddc347194111b9a54f6eb73f556acaeb5950d9487223893b02fe",
+    "mtproxyfrontend/runtime_lifecycle_issue126_test.go": "b5a0d6392b8ae308497587d41f56282541a36d5f0c1575c702ad7dd8ff18f282",
+    "proxy_status_bridge.go": "85267d29b08572fdc120cd72adf41c175efd9159e8f8223223480f74e75b141f",
+    "regram_mtpool.go": "b43170dd392864deae31a606b1b1cc01d9ec384e7bafb5a34f73f13cf21d6e6f",
+    "route_runtime_state.go": "d7165e950b33a3a9bfc8d6d535cf8634a9e59d2c1efe8fa63bc5f70ad9962b74",
+    "tg-ws-proxy.go": "3f439fd6dfbd5e7918ef1203df27de15d8aa8937463ac2f9c61934d6d6542afe",
+    "worker_network_probe.go": "95f0779afcae015e9514a015ade92b42863ed039989ed66bbfbdd07325653fea"
+  },
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsDomains.java",
+      "before_sha256": "6fb2b0f5c9b0d902bf8e2f01d9d857035d8abad73c141a9e25476856bd95f554",
+      "sha256": "fb38e9534f2cefeeedf02e78161adb4f450df965bd61be97dd75254ebd839ce2"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsProxy.java",
+      "before_sha256": "30e657cf20157a3fdb74d1f527ed6495ef97df9b93172149a555338a67158cf3",
+      "sha256": "119e653092374ef950ea967cc43d3e1d8851378001e685e91ff20c96a8e0a7e3"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/TgWsSettingsActivity.java",
+      "before_sha256": "15248a7ffcca713a9305d15a5d427ed4ca5dab3c2c7e90a399bf425f88952ec8",
+      "sha256": "005c45c6b018707ecff6b32d5536f0dff083516d62f2b7338d2ed7bbc88a873c"
+    }
+  ]
+}

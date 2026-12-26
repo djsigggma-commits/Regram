@@ -1,0 +1,16 @@
+<resources>
+    <string name="RegramPlays">История прослушиваний</string>
+    <string name="RegramMostPlayed">Чаще всего слушаю</string>
+    <string name="RegramMostPlayedHint">Рейтинг по последним 500 запускам, включая повторы. При равном количестве выше трек, который включали позже. Нажмите на трек для воспроизведения или паузы.</string>
+    <string name="RegramPlaysHint">Последние 500 запусков на устройстве, включая повторы. До обновления сохранялся только последний запуск каждого трека. Нажмите для воспроизведения или паузы. Удерживайте запись для удаления.</string>
+    <string name="RegramNoPlays">Вы ещё не включали музыку.</string>
+    <string name="RegramForgetPlay">Удалить эту запись из истории?</string>
+    <string name="RegramChanges">История настроек</string>
+    <string name="RegramRecordChanges">Записывать изменения</string>
+    <string name="RegramChangesHint">До 40 последних изменений оформления, свайпов по сообщениям, пузырей и отдельных настроек чатов. Хранятся только на устройстве. Нажмите на запись для просмотра и отмены. Если выключить запись, предыдущие изменения останутся в истории.</string>
+    <string name="RegramNoRecordedChanges">Сохранённых изменений пока нет.</string>
+    <string name="RegramClearChangesHint">Удалить локальную историю изменений? Настройки останутся прежними. Восстановить историю нельзя.</string>
+    <string name="RegramChangeStale">Часть настроек уже изменилась. Сначала отмените более поздние изменения.</string>
+    <string name="RegramSwipeIn">Свайп по входящему сообщению</string>
+    <string name="RegramSwipeOut">Свайп по исходящему сообщению</string>
+</resources>

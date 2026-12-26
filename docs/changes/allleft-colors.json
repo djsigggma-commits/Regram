@@ -1,0 +1,19 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/messenger/RichMessageLayout.java",
+      "before_sha256": "00a1227e6f9a39857cee765cba17c4cc9f5a6fbcf8631ff3eceef72bc4f130eb",
+      "sha256": "ba28232d3ededa2be48285bbf3ffce1b065386e96a831186b73fc7214cedb301"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/Components/ReplyMessageLine.java",
+      "before_sha256": "13a1cfa9120407689eb4ad50e40c29c6735fcc908577774e14aa67b47498fc6b",
+      "sha256": "f4de8b40c7d0b0a68d5c75a5c0c67b40326626c1a9738509d970ffd856c92434"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/Components/RichWidgetBlock.java",
+      "before_sha256": "14b92c484ab5f707e296b2c92ba2449c0a3c753980941a571629340f7c47fb82",
+      "sha256": "55dd8d4f7592483a61d8b78e1ce8b7e845825d118bd3c9a1151441576841479b"
+    }
+  ]
+}

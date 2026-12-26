@@ -38,7 +38,7 @@ public abstract class BasePill extends FrameLayout {
     private boolean stackVisible = true;
 
     private final Runnable autoRefreshRunnable = () -> {
-        if (stackVisible && isAttachedToWindow() && isAppForeground()) {
+        if (stackVisible && isAttachedToWindow() && isAppForeground() && getVisibility() == VISIBLE) {
             onUpdateData(false);
             scheduleNextUpdate();
         }
@@ -47,7 +47,7 @@ public abstract class BasePill extends FrameLayout {
     private final ForegroundDetector.Listener foregroundListener = new ForegroundDetector.Listener() {
         @Override
         public void onBecameForeground() {
-            if (!isAttachedToWindow() || !stackVisible || getRefreshInterval() <= 0) return;
+            if (!isAttachedToWindow() || !stackVisible || getVisibility() != VISIBLE || getRefreshInterval() <= 0) return;
             if (isRefreshDue()) onUpdateData(false);
             scheduleNextUpdate();
         }
@@ -114,7 +114,7 @@ public abstract class BasePill extends FrameLayout {
 
     private void scheduleNextUpdate() {
         removeCallbacks(autoRefreshRunnable);
-        if (!stackVisible || !isAttachedToWindow() || !isAppForeground()) {
+        if (!stackVisible || getVisibility() != VISIBLE || !isAttachedToWindow() || !isAppForeground()) {
             return;
         }
         long interval = getRefreshInterval();
@@ -130,10 +130,24 @@ public abstract class BasePill extends FrameLayout {
         stackVisible = visible;
         if (!visible) {
             removeCallbacks(autoRefreshRunnable);
-        } else if (isAttachedToWindow() && isAppForeground() && getRefreshInterval() > 0) {
+        } else if (getVisibility() == VISIBLE && isAttachedToWindow() && isAppForeground() && getRefreshInterval() > 0) {
             if (isRefreshDue()) {
                 onUpdateData(false);
             }
+            scheduleNextUpdate();
+        }
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        final boolean wasVisible = getVisibility() == VISIBLE;
+        super.setVisibility(visibility);
+        final boolean visible = visibility == VISIBLE;
+        if (wasVisible == visible) return;
+        if (!visible) {
+            removeCallbacks(autoRefreshRunnable);
+        } else if (stackVisible && isAttachedToWindow() && isAppForeground() && getRefreshInterval() > 0) {
+            if (isRefreshDue()) onUpdateData(false);
             scheduleNextUpdate();
         }
     }
@@ -220,7 +234,7 @@ public abstract class BasePill extends FrameLayout {
         super.onAttachedToWindow();
         ForegroundDetector detector = ForegroundDetector.getInstance();
         if (detector != null) detector.addListener(foregroundListener);
-        if (!stackVisible || !isAppForeground()) {
+        if (!stackVisible || getVisibility() != VISIBLE || !isAppForeground()) {
             return;
         }
         long interval = getRefreshInterval();

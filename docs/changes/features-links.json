@@ -1,0 +1,49 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/RegramFeaturesActivity.java",
+      "before_sha256": "03816b22bd525359778b180b7278826b68eaa2f6984656324b2d7f86450cd64c",
+      "sha256": "d702a5b6b0fc6f52bf177d4a62361d70e32be61bf60156fa6c86ba5db4ccd8bd"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/SettingsCategoryCell.java",
+      "before_sha256": "a9cf3832468c9c44992d4c63bf7be727668c533dd6dbab2d7869d29ebcf3f5c4",
+      "sha256": "ed648ee951d5c5f10d02bc363fa9f2946017adbb7e3890f85d4ac88516af4173"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ReactionsDoubleTapManageActivity.java",
+      "before_sha256": "b828b8133f033a93d964a1d49d8b15b871fdfa2eed5d03561db795d94a429380",
+      "sha256": "110be4502b530458605f2dd3dc0cc13dc5698f3b19488bbc4064b51620b89f8d"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/SettingsHelper.java",
+      "before_sha256": "94e793e7460e29a7f4bd9646a7f1b6e5fdaab46468884c9ae856fdf7ee1181dd",
+      "sha256": "c05298532d2394d73cd9cb210360c4daf3a4de6868c0e1fb39c10b1881e3aa0b"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java",
+      "before_sha256": "8eaf41e974dd206970416a90e0cb69aaa31b75ff425c32e5a9f54002bdb75454",
+      "sha256": "19cd6c503f4be74c8d80dc051bf56b517b9629058bc09a27a6d5bf4ae1f5fad3"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/settings/BaseNekoXSettingsActivity.java",
+      "before_sha256": "713a5af4e43353eba7654b214d7897d4c33b4479d6a47eb94451c7c6a7d8c76a",
+      "sha256": "0126c30c342549a11a8fe3716b8aa28258c068bf99de74f16968bbb1df6e6b89"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/settings/NekoPasscodeSettingsActivity.java",
+      "before_sha256": "2dedd810723054260517baaba72285e8d9e63775ba3e039bcb713bd748b1a7f3",
+      "sha256": "265829278e0beea81b7e52424dec9e5cf940a0fb5c8311b2eb7f510a49ec2cda"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_features.xml",
+      "before_sha256": "38d2cfc3a0944d78ccf9c8ff9fc11de00bf6141e1a181fce98db13e1b28f8db2",
+      "sha256": "17288f6fdf147cfa0dfa47ffca2a6aeee776c10dbb453f3c0dc3ef7d29fbf9a9"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_features.xml",
+      "before_sha256": "9b1ae1b80a8965924188bd71175fdd1abab667871326b533e2a8909edc018d7a",
+      "sha256": "f1fa22969fd44eade979ae203aa68ee2dc0cefe1dee7d5ab20eb823ca10014e0"
+    }
+  ]
+}

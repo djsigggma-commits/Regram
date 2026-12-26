@@ -30,7 +30,18 @@ def test_actual_stock_navigation_height_radius_and_blur(tmp_path):
       'org/telegram/ui/Components/CubicBezierInterpolator.java':'package org.telegram.ui.Components;public class CubicBezierInterpolator {public static Object Emphasized,EmphasizedAccelerate;}',
       'org/telegram/ui/Components/LayoutHelper.java':'package org.telegram.ui.Components;public class LayoutHelper {public static int MATCH_PARENT=-1;public static android.view.ViewGroup.LayoutParams createFrame(int a,float b,int c,float d,float e,float f,float g){return new android.view.ViewGroup.LayoutParams();}}',
       'org/telegram/ui/Components/blur3/drawable/color/BlurredBackgroundProviderBuilder.java':'package org.telegram.ui.Components.blur3.drawable.color;public class BlurredBackgroundProviderBuilder {public BlurredBackgroundProviderBuilder setStrokeColorTop(int a,int b){return this;}public BlurredBackgroundProviderBuilder setStrokeColorBottom(int a,int b){return this;}public BlurredBackgroundProviderBuilder setStrokeWidth(float a,float b){return this;}}',
-      'org/telegram/ui/MainTabsLayout.java':'package org.telegram.ui;public class MainTabsLayout extends android.view.View {public static boolean floating;public int max;public static boolean isBottomNavigationFloating(){return floating;}public void setMaxWidth(int w){max=w;}}',
+      'org/telegram/ui/MainTabsLayout.java':'package org.telegram.ui;public class MainTabsLayout extends android.view.View {public static boolean floating,hidden;public int max;public static boolean isBottomNavigationFloating(){return floating;}public static boolean isBottomNavigationVisible(){return !hidden;}public void setMaxWidth(int w){max=w;}}',
+      'org/telegram/messenger/R.java':'''package org.telegram.messenger;public class R {
+        public static class string {public static int RegramToolbarNewChat, OpenExteraPlugins, ProxySettings;}
+        public static class drawable {public static int filled_fab_compose_32, msg_plugins, drawer_proxy_off;}
+      }''',
+      'tw/nekomimi/nekogram/NekoConfig.java':'''package tw.nekomimi.nekogram;public class NekoConfig {
+        public static class Item {public int value;Item(int i){value=i;}
+          public boolean Bool(){return value!=0;}public int Int(){return value;}}
+        public static final Item regramFloatingToolbar=new Item(0), regramToolbarPanelScale=new Item(97),
+          regramToolbarFabScale=new Item(90), regramToolbarRound=new Item(100), regramToolbarShowFab=new Item(1),
+          regramDialogCardRadius=new Item(32), regramToolbarFabShape=new Item(0), regramToolbarFabAction=new Item(0);
+      }''',
       'app/regram/appearance/AppearanceConfig.java':'package app.regram.appearance;public class AppearanceConfig {public static boolean m3,ios;public static boolean newNavigationBarStyle(){return m3;}public static boolean iosNavigationBarStyle(){return ios;}}',
       'tw/nekomimi/nekogram/helpers/MainTabsHelper.java':'''package tw.nekomimi.nekogram.helpers;public class MainTabsHelper {
         public static int height=36,margin=4;public static int getMainTabsHeight(){return height;}
@@ -38,6 +49,7 @@ def test_actual_stock_navigation_height_radius_and_blur(tmp_path):
         public static boolean isMainTabsHideTitleStyle(){return height==36;}public static int getTabsViewWidth(){return 320;}
       }''',
       'DockTest.java':'''import app.regram.appearance.*;import tw.nekomimi.nekogram.helpers.MainTabsHelper;import org.telegram.ui.MainTabsLayout;
+      import tw.nekomimi.nekogram.NekoConfig;
       public class DockTest {public static void main(String[] args){
         MainTabsLayout layout=new MainTabsLayout();android.graphics.RectF rect=new android.graphics.RectF();
         for(int size:new int[]{36,48,56,60})for(int margin:new int[]{4,8}){
@@ -55,9 +67,24 @@ def test_actual_stock_navigation_height_radius_and_blur(tmp_path):
         assert MainTabsUiHelper.getTabsViewHeight(30)==94;
         AppearanceConfig.m3=false;AppearanceConfig.ios=true;
         MainTabsUiHelper.applyTabsLayoutStyle(layout,320);assert layout.max==0;
+        final int previousHeight = MainTabsUiHelper.getTabsViewHeightDp();
+        NekoConfig.regramFloatingToolbar.value=1;
+        NekoConfig.regramToolbarPanelScale.value=200; // clamps to 125%
+        assert FloatingToolbarStyle.isActive() && FloatingToolbarStyle.panelScale()==125;
+        assert MainTabsUiHelper.getTabsViewHeightDp()==86;
+        assert MainTabsUiHelper.getStandardTabsViewHeightDp()==previousHeight;
+        assert MainTabsUiHelper.getTabsFabOffsetDp()==86;
+        MainTabsUiHelper.setBlurBounds(rect,layout,30);assert rect.bottom==770 && rect.top==684;
+        MainTabsLayout.hidden=true;
+        assert !FloatingToolbarStyle.isActive();
+        MainTabsLayout.hidden=false;
+        NekoConfig.regramFloatingToolbar.value=0;
+        assert MainTabsUiHelper.isIosNavigationBar() && MainTabsUiHelper.getTabsViewHeightDp()==previousHeight;
       }}'''
     }
-    files['app/regram/appearance/MainTabsUiHelper.java']=(JAVA/'app/regram/appearance/MainTabsUiHelper.java').read_text()
+    for helper in ('MainTabsUiHelper', 'FloatingToolbarStyle'):
+        path = f'app/regram/appearance/{helper}.java'
+        files[path] = (JAVA / path).read_text()
     paths=[]
     for name,body in files.items():
         p=tmp_path/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(body);paths.append(str(p))

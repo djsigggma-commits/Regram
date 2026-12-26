@@ -565,11 +565,13 @@ public final class ExteraConfig {
     }
 
     public static boolean getSpringAnimations() {
-        return getPreferences().getBoolean("springAnimations", true);
+        return UtilsConfig.transitionAnimation() == UtilsConfig.TRANSITION_SPRING;
     }
 
     public static void setSpringAnimations(boolean value) {
-        getPreferences().edit().putBoolean("springAnimations", value).apply();
+        if (getSpringAnimations() != value) {
+            UtilsConfig.transitionAnimation.setConfigInt(value ? UtilsConfig.TRANSITION_SPRING : UtilsConfig.TRANSITION_DEFAULT);
+        }
     }
 
     public static GlassOutlineStyle getGlassOutlineStyle() {

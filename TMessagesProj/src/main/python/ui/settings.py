@@ -1,31 +1,25 @@
-"""Settings screen item declarations for plugins — part of the re:gram plugin SDK.
+"""Settings screen item declarations for plugins — part of the exteraless plugin SDK.
 
 Pure Python dataclasses; serialization into the JSON schema consumed by the
 Java renderer lives in extera_utils.plugin_loader.
-
-Each item carries a ``type`` field with the docs name of the control: plugins
-read ``item.type`` to post-process their own settings list (rename, filter,
-translate). The JSON type the Java renderer sees is a separate, lowercase
-vocabulary owned by plugin_loader ("switch", "edittext", ...) — ``type`` here
-is a Python-side label only and does not drive rendering.
 """
 
 from typing import Any, Callable, List, Optional
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 
 
 @dataclass
 class Header:
     text: str
-    type: str = "Header"
+    type: str = field(default="header", init=False)
 
 
 @dataclass
 class Divider:
     text: Optional[str] = None
-    type: str = "Divider"
+    type: str = field(default="divider", init=False)
 
 
 @dataclass
@@ -36,9 +30,9 @@ class Switch:
     subtext: Optional[str] = None
     icon: Optional[str] = None
     on_change: Optional[Callable] = None
+    type: str = field(default="switch", init=False)
     on_long_click: Optional[Callable] = None
     link_alias: Optional[str] = None
-    type: str = "Switch"
 
 
 @dataclass
@@ -47,25 +41,25 @@ class Selector:
     text: str
     default: int
     items: List[str]
-    subtext: Optional[str] = None
     icon: Optional[str] = None
     on_change: Optional[Callable] = None
+    type: str = field(default="selector", init=False)
     on_long_click: Optional[Callable] = None
     link_alias: Optional[str] = None
-    type: str = "Selector"
+    subtext: Optional[str] = None
 
 
 @dataclass
 class Input:
     key: str
     text: str
-    default: Optional[str] = None
+    default: Optional[str] = ""
     subtext: Optional[str] = None
     icon: Optional[str] = None
     on_change: Optional[Callable] = None
+    type: str = field(default="input", init=False)
     on_long_click: Optional[Callable] = None
     link_alias: Optional[str] = None
-    type: str = "Input"
 
 
 @dataclass
@@ -79,7 +73,7 @@ class Text:
     on_long_click: Optional[Callable] = None
     create_sub_fragment: Optional[Callable[[], list]] = None
     link_alias: Optional[str] = None
-    type: str = "Text"
+    type: str = field(default="text", init=False)
 
 
 @dataclass
@@ -88,10 +82,10 @@ class EditText:
     hint: str
     default: str = ""
     multiline: bool = False
-    max_length: Optional[int] = None
+    max_length: Optional[int] = 256
     mask: Optional[str] = None
     on_change: Optional[Callable] = None
-    type: str = "EditText"
+    type: str = field(default="edit_text", init=False)
 
 
 @dataclass
@@ -104,18 +98,10 @@ class Custom:
     on_long_click: Optional[Callable] = None
     create_sub_fragment: Optional[Callable[[], list]] = None
     link_alias: Optional[str] = None
-    type: str = "Custom"
+    type: str = field(default="custom", init=False)
 
 
 class _FactoryPeer:
-    """Docs-ручка ``factory.instance``.
-
-    В доках строку оформляют как ``Custom(factory=X.instance.java)``. В этом
-    форке общий Java-PluginItemFactory не умеет держать одну строку, поэтому
-    под именем ``java`` живёт сама Python-фабрика: именно её ждёт
-    plugin_loader._build_custom_view и вызывает у неё ``build_view``.
-    """
-
     __slots__ = ("java",)
 
     def __init__(self, factory):
@@ -130,12 +116,38 @@ def _selected_account():
         return 0
 
 
-def _log(message):
-    try:
-        from android_utils import log
-        log(message)
-    except Exception:
-        pass
+class _FactoryItem:
+    """UItem stand-in handed to ``bind_view``: ``.object`` carries the
+    factory arguments, like ``UItem.object`` on exteraGram."""
+
+    def __init__(self, factory, args):
+        self.object = args
+        self.factory = factory
+        self.viewType = 0
+        self.id = 0
+
+    @property
+    def on_click(self):
+        return self.factory.on_click
+
+    @property
+    def on_long_click(self):
+        return self.factory.on_long_click
+
+    @property
+    def attached_view(self):
+        return self.factory.attached_view
+
+    @property
+    def equals(self):
+        return self.factory.equals
+
+    @property
+    def content_equals(self):
+        return self.factory.content_equals
+
+    def __repr__(self):
+        return f"_FactoryItem(object={self.object!r})"
 
 
 def _call_with_prefix(fn, args):
@@ -160,13 +172,6 @@ class SimpleSettingFactory:
     by the settings renderer when the row is drawn. ``java``/``instance`` give
     the shared Java peer (app.regram.plugins.models.PluginItemFactory),
     which delegates back to this object instead of generating a subclass.
-
-    Колбэки ``on_click``/``on_long_click``/``create_sub_fragment``/``link_alias``
-    уезжают в ``Custom``, который возвращает ``factory(...)``: их регистрирует
-    plugin_loader и диалог получает их по обычному callback_id. ``attached_view``,
-    ``equals`` и ``content_equals`` спрашивает с объекта общая Java-фабрика
-    (``PluginItemFactory``). Одно остаётся недоступным: ``is_shadow`` —
-    ``isShadow()`` спрашивает про всю фабрику целиком, а не про строку.
     """
 
     def __init__(self, create_view=None, bind_view=None, is_clickable: bool = False,
@@ -181,55 +186,50 @@ class SimpleSettingFactory:
         self.create_item = create_item
         self.on_click = on_click
         self.on_long_click = on_long_click
-        self._attached_view = attached_view
-        self._equals = equals
-        self._content_equals = content_equals
+        self.attached_view = attached_view
+        self.equals = equals
+        self.content_equals = content_equals
         self.create_sub_fragment = create_sub_fragment
         self.link_alias = link_alias
 
-    def build_view(self, context, divider=False, factory_args=None):
-        """Точка входа Java-фабрики: `models/PluginItemFactory.bindView`."""
+    def make_item(self, plugin=None, setting=None, args=None):
+        """The item passed to ``bind_view``: ``create_item(plugin, setting,
+        args)`` when given, else a UItem-like wrapper holding *args*."""
+        if callable(self.create_item):
+            return _call_with_prefix(self.create_item, (plugin, setting, args))
+        if args is None:
+            return None
+        return _FactoryItem(self, args)
+
+    def build_view(self, context, divider=False, factory_args=None, *, plugin=None, setting=None,
+                   args=None, adapter=None, list_view=None):
+        if args is None:
+            args = factory_args
         if not callable(self.create_view):
             return None
+        if args is None and setting is not None:
+            args = getattr(setting, "factory_args", None)
         view = _call_with_prefix(self.create_view,
-                                 (context, None, _selected_account(), 0, None))
+                                 (context, list_view, _selected_account(), 0, None))
         if view is None:
             return None
         if callable(self.bind_view):
-            _call_with_prefix(self.bind_view,
-                              (view, self._create_item(factory_args), divider, None, None))
+            item = self.make_item(plugin, setting, args)
+            _call_with_prefix(self.bind_view, (view, item, divider, adapter, list_view))
         return view
 
-    def attached_view(self, view):
-        if callable(self._attached_view):
-            _call_with_prefix(self._attached_view, (view,))
-
-    def equals(self, item_a, item_b):
-        return self._compare(self._equals, item_a, item_b)
-
-    def content_equals(self, item_a, item_b):
-        return self._compare(self._content_equals, item_a, item_b)
-
-    def _compare(self, fn, item_a, item_b):
-        """None = «мнения нет», сравнивает Java. Общий factory-метод у всех
-        строк плагина один, поэтому решение отдаётся конкретной строке."""
-        if not callable(fn):
-            return None
-        try:
-            return bool(_call_with_prefix(fn, (item_a, item_b)))
-        except Exception as e:
-            _log(f"SimpleSettingFactory compare failed: {type(e).__name__}: {e}")
-            return None
-
-    def _create_item(self, factory_args=None):
-        """UItem для строки: свой create_item или None — пусть решает Java."""
-        if not callable(self.create_item):
-            return None
-        try:
-            return _call_with_prefix(self.create_item, (None, None, factory_args))
-        except Exception as e:
-            _log(f"SimpleSettingFactory.create_item failed: {type(e).__name__}: {e}")
-            return None
+    def release(self):
+        """Detach the callbacks; the shared Java peer needs no cleanup."""
+        self.create_view = None
+        self.bind_view = None
+        self.create_item = None
+        self.on_click = None
+        self.on_long_click = None
+        self.attached_view = None
+        self.equals = None
+        self.content_equals = None
+        self.create_sub_fragment = None
+        self.link_alias = None
 
     @classmethod
     def getInstance(cls):
@@ -238,7 +238,7 @@ class SimpleSettingFactory:
 
     @property
     def instance(self):
-        """Docs-ручка на фабрику: ``Custom(factory=X.instance.java)``."""
+        """The bridged Java peer of this factory."""
         return _FactoryPeer(self)
 
     @property
@@ -251,19 +251,14 @@ class SimpleSettingFactory:
         return jclass("app.regram.plugins.models.PluginItemFactory").create(
             self, factory_args or None)
 
-    def __call__(self, *factory_args, link_alias: Optional[str] = None,
-                 **callbacks) -> Custom:
-        """Factory(link_alias="x") or Factory(*factory_args) -> Custom(...).
-
-        Колбэки строки берутся из фабрики, а вызов может переопределить их
-        именованными аргументами — одна фабрика, разные действия на строках.
-        """
+    def __call__(self, *args, create_sub_fragment=None,
+                 link_alias: Optional[str] = None, **callbacks) -> Custom:
+        """Factory(link_alias="x") or Factory(*args) -> Custom(...)."""
         return Custom(factory=self,
-                      factory_args=factory_args or None,
+                      factory_args=args or None,
                       on_click=callbacks.get("on_click", self.on_click),
                       on_long_click=callbacks.get("on_long_click", self.on_long_click),
-                      create_sub_fragment=callbacks.get(
-                          "create_sub_fragment", self.create_sub_fragment),
+                      create_sub_fragment=create_sub_fragment if create_sub_fragment is not None else self.create_sub_fragment,
                       link_alias=link_alias if link_alias is not None else self.link_alias)
 
 
@@ -283,7 +278,7 @@ class Slider:
     on_change: Optional[Callable] = None
     on_long_click: Optional[Callable] = None
     link_alias: Optional[str] = None
-    type: str = "Slider"
+    type: str = field(default="slider", init=False)
 
     def __post_init__(self):
         if not all(math.isfinite(float(value)) for value in (self.default, self.min, self.max, self.step)):

@@ -33,15 +33,11 @@ def test_telemetry_does_not_enqueue_overlapping_measurements():
 
 def test_download_and_badge_fetch_do_not_block_telegram_global_queue():
     badges = (JAVA / 'app/regram/badges/SupporterBadges.java').read_text()
-    installer = (JAVA / 'app/regram/plugins/ui/RecommendedPluginsInstaller.java').read_text()
+    assert not (JAVA / 'app/regram/plugins/ui/RecommendedPluginsInstaller.java').exists()
     profile = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
     chat = (JAVA / 'org/telegram/ui/ChatActivity.java').read_text()
     assert 'private static final ExecutorService IO' in badges
-    assert 'private static final ExecutorService COPY_IO' in installer
     assert 'Utilities.globalQueue.postRunnable' not in badges
-    assert 'Utilities.globalQueue.postRunnable' not in installer
-    assert 'pending.get(nextIndex++)' in installer
-    assert 'pending.remove(0)' not in installer
     assert 'SupporterBadges.clear(nameTextView)' in profile
     assert 'SupporterBadges.decorate(nameTextView, user.id, currentAccount)' in profile
     assert profile.index('SupporterBadges.clear(nameTextView)') < profile.index('SupporterBadges.decorate(nameTextView, user.id, currentAccount)')

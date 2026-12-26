@@ -92,6 +92,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private int lastWidth;
 
     private int offsetX;
+    /** The layout's own shift of a centered line (an RTL line starts at its right), offsetX is where the text is seen. */
+    private int layoutOffsetX;
     private int offsetY;
     private int textWidth;
     private int totalWidth;
@@ -149,6 +151,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     public SimpleTextView(Context context) {
         super(context);
         textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        textPaint.setTypeface(AndroidUtilities.regular());
         app.regram.fonts.ApplicationFonts.applyUi(textPaint);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
@@ -343,8 +346,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 textHeight = layout.getLineBottom(0);
             }
 
+            layoutOffsetX = 0;
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
-                offsetX = (width - textWidth) / 2 - (int) layout.getLineLeft(0);
+                offsetX = (width - textWidth) / 2;
+                layoutOffsetX = -(int) layout.getLineLeft(0);
             } else if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT) {
                 if (firstLineLayout != null) {
                     offsetX = -(int) firstLineLayout.getLineLeft(0);
@@ -883,7 +888,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         if (replacedDrawable != null && replacedText != null) {
             int x = (int) (-scrollingOffset + replacingDrawableTextOffset);
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
-                x += offsetX;
+                x += offsetX + layoutOffsetX;
             }
             int y;
             if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
@@ -1006,10 +1011,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 wrapBackgroundDrawable.setBounds(x, 0, x + w, getMeasuredHeight());
                 wrapBackgroundDrawable.draw(canvas);
             }
-            if (offsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
+            if (offsetX + layoutOffsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
                 canvas.save();
-                canvas.translate(offsetX + textOffsetX - scrollingOffset, offsetY);
-                layoutX += offsetX + textOffsetX - scrollingOffset;
+                canvas.translate(offsetX + layoutOffsetX + textOffsetX - scrollingOffset, offsetY);
+                layoutX += offsetX + layoutOffsetX + textOffsetX - scrollingOffset;
                 layoutY += offsetY;
             }
             drawLayout(canvas);
@@ -1043,7 +1048,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 canvas.translate(nextScrollX, 0);
                 drawLayout(canvas);
             }
-            if (offsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
+            if (offsetX + layoutOffsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
                 canvas.restore();
             }
             if (rightDrawable != null && !rightDrawableHidden && rightDrawableScale > 0 && !rightDrawableOutside && rightDrawableInside) {

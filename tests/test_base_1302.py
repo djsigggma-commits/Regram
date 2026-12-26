@@ -10,17 +10,17 @@ MAIN=ROOT/'TMessagesProj/src/main'
 
 def test_version_and_package_identity_are_separate():
     props=dict(line.split('=',1) for line in (ROOT/'gradle.properties').read_text().splitlines() if '=' in line and not line.startswith('#'))
-    assert props['APP_VERSION_NAME']=='13.2.2'
-    assert props['APP_VERSION_CODE']=='7303'
+    assert props['APP_VERSION_NAME']=='13.4.6'
+    assert props['APP_VERSION_CODE']=='7421'
     assert props['APP_PACKAGE']=='app.regram.android'
-    assert props['REGRAM_VERSION']==props['APP_VERSION_NAME']  # First release on this Telegram base.
+    assert props['REGRAM_VERSION']=='13.4.6'
     assert props['REGRAM_LEGACY_VERSION']=='1.4.8.9'
-    assert 'public static final int LAYER = 233;' in (MAIN/'java/org/telegram/tgnet/TLRPC.java').read_text()
+    assert 'public static final int LAYER = 237;' in (MAIN/'java/org/telegram/tgnet/TLRPC.java').read_text()
 
 
 def test_new_native_bridges_and_pinned_dependencies():
     restore=(ROOT/'tools/restore_submodules.sh').read_text()
-    for sha in ('545f5ae599f8282e1ae3f38aaff166d179d75703',
+    for sha in ('acbf59f0b6108af3afff0d64c7125ac25a27884a',
                 '5c65e47cb8d68727c20d89382d0bc51292486b9a',
                 '4cbcd3078e6ae10d05124379623a1bf03fcb9350',
                 '94640c63c20eacdf70e37e23198d9ab53c802ebd',
@@ -30,13 +30,15 @@ def test_new_native_bridges_and_pinned_dependencies():
     cmake=(ROOT/'TMessagesProj/jni/CMakeLists.txt').read_text()
     assert 'wallet_engine_jni' in cmake and 'prisma/bridge/PrismaJni.cpp' in cmake
     calls=(ROOT/'TMessagesProj/jni/voip/CMakeLists.txt').read_text()
-    assert 'tgcalls/tgcalls/Instance.cpp' in calls
+    assert '${TGCALLS_SOURCES}' in calls
+    assert 'tgcalls/tgcalls/Instance.cpp' in (ROOT/'TMessagesProj/jni/voip/webrtc_sources.cmake').read_text()
     assert 'voip/tgcalls/Instance.cpp' not in calls
     # Upstream restored the old FQCN as a compatibility shim, not the old engine.
     shim = (MAIN/'java/org/telegram/messenger/CodeHighlighting.java').read_text()
     assert 'extends org.telegram.utils.code.highlight.CodeHighlighting' in shim
     assert 'native ' not in shim
     assert (MAIN/'java/org/telegram/utils/code/highlight/CodeHighlighting.java').is_file()
+    # Wallet streaming still uses this library independently of the removed bypass.
     assert 'com.neovisionaries:nv-websocket-client:2.14' in (ROOT/'TMessagesProj/build.gradle').read_text()
 
 

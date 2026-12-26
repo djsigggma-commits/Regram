@@ -35,6 +35,7 @@ public final class SettingsRowMenu {
             hasText = !texts.isEmpty();
         }
         options.addGapIf(hasText);
+        app.regram.settings.ShortcutsActivity.addFavoriteOption(options, link);
         options.add(R.drawable.msg_link, getString(R.string.CopyLink), () -> {
             AndroidUtilities.addToClipboard(link);
             BulletinFactory.of(fragment).createCopyLinkBulletin().show();

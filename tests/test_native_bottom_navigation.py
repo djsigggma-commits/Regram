@@ -54,10 +54,27 @@ def test_plugins_page_is_a_real_pager_page():
     assert 'bottomInset + tabsPadding + miniPlayerPadding' in page
     tabs = source('org/telegram/ui/MainTabsActivity.java')
     assert 'INDEX_PROFILE, INDEX_PLUGINS};' in tabs
-    assert 'for (int pos = 1; pos < TABS_COUNT; pos++)' in tabs
+    assert 'for (int pos = 1; pos < MAX_TABS_COUNT; pos++)' in tabs
+    assert 'MAX_TABS_COUNT = TABS_COUNT + 1' in tabs
     assert 'MainTabsUiHelper.applyTabsLayoutStyle(tabsView, dp(MainTabsHelper.getTabsViewWidth()))' in tabs
     icons = source('org/telegram/ui/Components/glass/GlassTabView.java')
-    assert 'PLUGINS(0, R.drawable.plugins_filled, R.drawable.msg_plugins, -1, -1)' in icons
+    assert 'PLUGINS(0, R.drawable.regram_settings_plugins_filled, R.drawable.msg_plugins, -1, -1)' in icons
+
+
+def test_plugins_tab_can_be_removed_from_both_bars_without_disabling_plugins():
+    settings = source('app/regram/settings/OpenExteraAppNavigationActivity.java')
+    tabs = source('org/telegram/ui/MainTabsActivity.java')
+    assert 'UItem.asCheck(ID_HIDE_PLUGINS_TAB, getString(R.string.MainTabsHidePlugins))' in settings
+    assert 'return NaConfig.INSTANCE.getMainTabsHidePlugins();' in settings
+    assert 'return MainTabsHelper.getPluginsPosition();' in tabs
+    assert 'position >= 0 && position == MainTabsHelper.getPluginsPosition()' in tabs
+    assert 'index != INDEX_PLUGINS || !MainTabsHelper.isPluginsTabHidden()' in tabs
+    assert 'final int tabPosition = indexToPosition(index);' in tabs
+    assert 'floatingToolbar.setTabVisible(index, visible);' in tabs
+    assert 'hidePlugins != lastHidePlugins' in tabs and 'dropFragmentAtPosition(pos);' in tabs
+    assert '!lastTabOrder.equals(MainTabsHelper.order())' in tabs
+    assert 'presentFragment(new app.regram.plugins.ui.PluginsActivity())' in source(
+        'app/regram/settings/OpenExteraSettingsActivity.java')
 
 
 def test_bottom_navigation_max_width_uses_pixels():

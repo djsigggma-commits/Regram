@@ -45,7 +45,7 @@ def test_pinned_main_snapshot_and_unchanged_native_dependencies():
     doc = manifest["documentation"]
     assert len(doc["sha256"]) == 64  # Historical hash; the upstream README advances with the base.
     properties = (ROOT / "gradle.properties").read_text()
-    assert "APP_VERSION_NAME=13.2.2" in properties
+    assert "APP_VERSION_NAME=13.4.6" in properties
     assert "APP_PACKAGE=app.regram.android" in properties
 
 
@@ -104,10 +104,13 @@ def test_handler_info_preserves_callback_and_merges_explicit_filters(monkeypatch
     plugin_id, is_before, raw_filters, actual_priority, wrapped = calls[0]
     assert plugin_id == "p"
     assert is_before is before
-    assert json.loads(raw_filters) == {"schemes": ["tg"], "hosts": ["new"]}
-    assert actual_priority == (priority or 4)
+    # The new Java matcher accepts canonical fields and legacy plural aliases.
+    assert json.loads(raw_filters) == {"scheme": "tg", "host": "new",
+                                       "schemes": ["tg"], "hosts": ["new"],
+                                       "priority": priority}
+    assert actual_priority == priority  # Explicit zero must not become the inherited 4.
     assert wrapped({"host": "new"}) is (True if before else None)
-    assert info.filters == {"scheme": "tg", "host": "old"}
+    assert (info.scheme, info.host, info.priority) == ("tg", "old", 4)
 
 
 @pytest.mark.parametrize("value", [2, 0.25, "label", True])

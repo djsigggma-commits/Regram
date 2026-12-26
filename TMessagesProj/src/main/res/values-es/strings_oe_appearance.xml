@@ -78,12 +78,14 @@
     <string name="OEBottomNavigationBarMode">Barra de navegación inferior</string>
     <string name="OEBottomNavigationModeShow">Mostrar</string>
     <string name="OEBottomNavigationModeHide">Ocultar</string>
+    <string name="OETransitionAnimation">Animación de transición</string>
+    <string name="OETransitionAnimationInfo">AOSP usa la transición de ventanas estándar de Android. Spring usa una animación más fluida con efecto de resorte.</string>
     <string name="OEBackAnimation">Animación de retroceso</string>
     <string name="OEBackAnimationClassic">Clásica</string>
     <string name="OEBackAnimationSpring">Elástica</string>
     <string name="OEBackAnimationPredictive">Retroceso predictivo</string>
     <string name="OEBackAnimationSlide">Deslizar</string>
-    <string name="OEBackAnimationInfo">Activa animaciones más suaves al cambiar de pantalla y al abrir el menú lateral.</string>
+    <string name="OEBackAnimationInfo">Elige cómo se mueve la pantalla al deslizar para volver atrás.</string>
     <string name="OEPredictiveBackIntensity">Intensidad del gesto</string>
     <string name="OEPredictiveBackOff">Desactivada</string>
     <string name="OEPredictiveBackMax">Máx.</string>

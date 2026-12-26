@@ -1,5 +1,6 @@
 package app.regram.player;
 
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.LruCache;
 
@@ -27,6 +28,7 @@ final class PlayerArtwork {
     private static final int MAX_URL_BYTES = 2048;
 
     private static final LruCache<String, String> memory = new LruCache<>(128);
+    private static final LruCache<String, Long> notFoundAt = new LruCache<>(128);
     private static final HashMap<String, ArrayList<Callback>> pending = new HashMap<>();
     private static final DispatchQueue queue = new DispatchQueue("playerArtwork");
 
@@ -54,8 +56,17 @@ final class PlayerArtwork {
             return;
         }
         String key = query.key();
-        if (memory.get(key) != null) {
-            return;
+        String cached = memory.get(key);
+        if (cached != null) {
+            if (!cached.isEmpty()) {
+                callback.onResult(cached);
+                return;
+            }
+            Long missingAt = notFoundAt.get(key);
+            if (missingAt != null && SystemClock.elapsedRealtime() - missingAt < NOT_FOUND_TTL_MS) return;
+            // Disk misses expire too; an in-memory negative entry must not suppress retries forever.
+            memory.remove(key);
+            notFoundAt.remove(key);
         }
         ArrayList<Callback> waiting = pending.get(key);
         if (waiting != null) {
@@ -83,13 +94,19 @@ final class PlayerArtwork {
     private static void finish(String key, String url, boolean remember) {
         if (remember) {
             memory.put(key, url != null ? url : "");
+            if (url == null) notFoundAt.put(key, SystemClock.elapsedRealtime());
+            else notFoundAt.remove(key);
         }
         ArrayList<Callback> waiting = pending.remove(key);
         if (waiting == null || url == null) {
             return;
         }
         for (Callback callback : waiting) {
-            callback.onResult(url);
+            try {
+                callback.onResult(url);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
         }
     }
 

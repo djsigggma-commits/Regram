@@ -139,7 +139,7 @@ public class RingPlayButton extends View {
                         -90, sweep, false, ringPaint);
             } else {
                 path.rewind();
-                float sinPhase = (float) Math.sin(phase);
+                float sinPhase = (float) Math.sin(-phase);
                 float cosPhase = (float) Math.cos(phase);
                 for (int i = 0; i * WaveRingGeometry.STEP_DEGREES < sweep; i++) {
                     float r = geometry.radiusAt(i, radius, amplitude, sinPhase, cosPhase);
@@ -150,7 +150,7 @@ public class RingPlayButton extends View {
                 }
                 // Only the fractional endpoint needs fresh trigonometry.
                 double th = Math.toRadians(sweep - 90);
-                float r = radius + amplitude * (float) Math.sin(waves * Math.toRadians(sweep) - phase);
+                float r = radius + amplitude * (float) Math.sin(waves * Math.toRadians(sweep) + phase);
                 path.lineTo(cx + r * (float) Math.cos(th), cy + r * (float) Math.sin(th));
                 canvas.drawPath(path, ringPaint);
             }

@@ -46,6 +46,31 @@ object AppearanceConfig {
     @JvmStatic
     fun getPreferences(): SharedPreferences = NekoConfig.getPreferences()
 
+    /** Keep each screen's existing icons unless the user explicitly picks a shared style. */
+    const val SETTINGS_ICONS_DEFAULT = 0
+    const val SETTINGS_ICONS_FILLED = 1
+    const val SETTINGS_ICONS_OUTLINE = 2
+
+    @JvmField
+    val settingsIconStyle =
+        addConfig("OEAppearanceSettingsIconStyle", ConfigItem.configTypeInt, SETTINGS_ICONS_DEFAULT)
+
+    @JvmStatic
+    fun settingsIconStyle(): Int {
+        ensureLoaded()
+        return settingsIconStyle.Int().takeIf { it in SETTINGS_ICONS_DEFAULT..SETTINGS_ICONS_OUTLINE }
+            ?: SETTINGS_ICONS_DEFAULT
+    }
+
+    @JvmField
+    val showMusicTab = addConfig("OEAppearanceShowMusicTab", ConfigItem.configTypeBool, false)
+
+    @JvmStatic
+    fun showMusicTab(): Boolean {
+        ensureLoaded()
+        return showMusicTab.Bool()
+    }
+
     // ---- Аватары ----
 
     /** Закругление аватарок: 0 — квадрат, [AVATAR_CORNERS_MAX] — круг. */
@@ -69,6 +94,16 @@ object AppearanceConfig {
         return foldersAtTop.Bool()
     }
 
+    @JvmField
+    val localPremiumFolderIcons =
+        addConfig("OEAppearanceLocalPremiumFolderIcons", ConfigItem.configTypeBool, false)
+
+    @JvmStatic
+    fun localPremiumFolderIcons(): Boolean {
+        ensureLoaded()
+        return localPremiumFolderIcons.Bool()
+    }
+
     // ---- Список чатов ----
 
     /** Мини-аватарки отправителей в списке чатов. */
@@ -80,6 +115,14 @@ object AppearanceConfig {
     @JvmField
     val hideActionBarStatus =
         addConfig("OEAppearanceHideActionBarStatus", ConfigItem.configTypeBool, false)
+
+    @JvmField
+    val savedMessagesHeaderButton =
+        addConfig("OEAppearanceSavedMessagesHeaderButton", ConfigItem.configTypeBool, false)
+
+    @JvmField
+    val pinInSelectionBar =
+        addConfig("OEAppearancePinInSelectionBar", ConfigItem.configTypeBool, false)
 
     /**
      * Текст заголовка списка чатов: 0 — имя приложения, 1 — username, 2 — имя,
@@ -286,8 +329,22 @@ object AppearanceConfig {
     }
 
     @JvmField
+    val md3QrScanner =
+        addConfig("OEAppearanceMd3QrScanner", ConfigItem.configTypeBool, false)
+
+    @JvmStatic
+    fun md3QrScanner(): Boolean {
+        ensureLoaded()
+        return md3QrScanner.Bool()
+    }
+
+    @JvmField
     val lrclibAllowed =
         addConfig("OEPlayerLrclibAllowed", ConfigItem.configTypeBool, false)
+
+    @JvmField
+    val lyricsProvider =
+        addConfig("OEPlayerLyricsProvider", ConfigItem.configTypeInt, 0)
 
     @JvmField
     val playerCoverStyle = addConfig("OEPlayerCoverStyle", ConfigItem.configTypeInt, 0)
@@ -487,6 +544,19 @@ object AppearanceConfig {
         return showFeedTab.Bool()
     }
 
+    const val FEED_SOURCE_AUTO = 0
+    const val FEED_SOURCE_LOCAL = 1
+    const val FEED_SOURCE_TELEGRAM = 2
+
+    @JvmField
+    val feedSource = addConfig("OEAppearanceFeedSource", ConfigItem.configTypeInt, FEED_SOURCE_AUTO)
+
+    @JvmStatic
+    fun feedSource(): Int {
+        ensureLoaded()
+        return feedSource.Int()
+    }
+
     /** Счётчик непрочитанных постов на вкладке ленты. */
     @JvmField
     val showFeedUnreadCounter =
@@ -555,6 +625,18 @@ object AppearanceConfig {
     fun hideActionBarStatus(): Boolean {
         ensureLoaded()
         return hideActionBarStatus.Bool()
+    }
+
+    @JvmStatic
+    fun savedMessagesHeaderButton(): Boolean {
+        ensureLoaded()
+        return savedMessagesHeaderButton.Bool()
+    }
+
+    @JvmStatic
+    fun pinInSelectionBar(): Boolean {
+        ensureLoaded()
+        return pinInSelectionBar.Bool()
     }
 
     /** true, если аватарки должны остаться обычными кругами — быстрый выход из хот-пути. */

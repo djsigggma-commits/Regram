@@ -47,7 +47,7 @@ import xyz.nextalone.nagram.NaConfig;
 
 public final class PlayerActions {
 
-    private static final HashSet<Long> pendingProfileSaves = new HashSet<>();
+    private static final HashSet<String> pendingProfileSaves = new HashSet<>();
 
     private PlayerActions() {
     }
@@ -60,11 +60,11 @@ public final class PlayerActions {
 
     public static boolean isProfileSavePending(MessageObject messageObject) {
         TLRPC.Document document = messageObject.getDocument();
-        return document != null && pendingProfileSaves.contains(document.id);
+        return document != null && pendingProfileSaves.contains(ProfileMusicUpload.key(messageObject));
     }
 
     public static boolean isSavedToProfile(MessageObject messageObject) {
-        TLRPC.Document document = messageObject.getDocument();
+        TLRPC.Document document = ProfileMusicUpload.getDocument(messageObject);
         if (document == null) {
             return false;
         }
@@ -265,23 +265,37 @@ public final class PlayerActions {
     }
 
     public static void saveToProfile(MessageObject messageObject, boolean save, ResultCallback callback) {
-        final TLRPC.Document document = messageObject.getDocument();
-        if (document == null || !pendingProfileSaves.add(document.id)) {
+        if (messageObject.getDocument() == null || noForwards(messageObject)) {
+            callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_SAVE_FAILED"));
             return;
         }
-        final long documentId = document.id;
-        saveToProfile(messageObject, save, error -> {
-            pendingProfileSaves.remove(documentId);
+        final String key = ProfileMusicUpload.key(messageObject);
+        if (!pendingProfileSaves.add(key)) return;
+        final boolean[] completed = {false};
+        ResultCallback done = error -> {
+            if (completed[0]) return;
+            completed[0] = true;
+            pendingProfileSaves.remove(key);
             callback.onResult(error);
-        }, false);
+        };
+        if (app.regram.music.MusicOnline.isExternal(messageObject) && save) {
+            ProfileMusicUpload.upload(messageObject, (document, error) -> {
+                if (error != null) done.onResult(error);
+                else saveToProfile(messageObject, true, done, false);
+            });
+        } else {
+            saveToProfile(messageObject, save, done, false);
+        }
     }
 
     private static void saveToProfile(MessageObject messageObject, boolean save, ResultCallback callback, boolean triedFileRef) {
         final int account = messageObject.currentAccount;
-        final TLRPC.Document document = messageObject.getDocument();
-        if (document == null) {
+        final TLRPC.Document document = ProfileMusicUpload.getDocument(messageObject);
+        if (document == null || document.id <= 0) {
+            callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_SAVE_FAILED"));
             return;
         }
+        final long owner = UserConfig.getInstance(account).getClientUserId();
         final long documentId = document.id;
         final TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
         req.unsave = !save;
@@ -289,22 +303,47 @@ public final class PlayerActions {
         req.id.id = documentId;
         req.id.access_hash = document.access_hash;
         req.id.file_reference = document.file_reference != null ? document.file_reference : new byte[0];
-        ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
-            if (err != null && FileRefController.isFileRefError(err.text) && !triedFileRef && messageObject.getId() > 0) {
-                refetch(messageObject, fresh -> {
-                    if (fresh != null) {
-                        saveToProfile(fresh, save, callback, true);
-                    } else {
-                        AndroidUtilities.runOnUIThread(() -> callback.onResult(err));
+        final boolean[] finished = {false};
+        final int[] requestId = {0};
+        final Runnable timeout = () -> {
+            if (finished[0]) return;
+            finished[0] = true;
+            ConnectionsManager.getInstance(account).cancelRequest(requestId[0], true);
+            callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_TIMEOUT"));
+        };
+        AndroidUtilities.runOnUIThread(timeout, 120_000);
+        try {
+            requestId[0] = ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (finished[0]) return;
+                finished[0] = true;
+                AndroidUtilities.cancelRunOnUIThread(timeout);
+                if (owner == 0 || owner != UserConfig.getInstance(account).getClientUserId()) {
+                    callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_ACCOUNT_CHANGED"));
+                    return;
+                }
+                if (err != null && FileRefController.isFileRefError(err.text) && !triedFileRef) {
+                    if (app.regram.music.MusicOnline.isExternal(messageObject)) {
+                        ProfileMusicUpload.forget(messageObject);
+                        ProfileMusicUpload.upload(messageObject, (uploaded, failure) -> {
+                            if (failure != null) callback.onResult(failure);
+                            else saveToProfile(messageObject, save, callback, true);
+                        });
+                        return;
+                    } else if (messageObject.getId() > 0) {
+                        refetch(messageObject, fresh -> AndroidUtilities.runOnUIThread(() -> {
+                            if (owner != UserConfig.getInstance(account).getClientUserId()) {
+                                callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_ACCOUNT_CHANGED"));
+                            } else if (fresh != null) {
+                                saveToProfile(fresh, save, callback, true);
+                            } else callback.onResult(err);
+                        }));
+                        return;
                     }
-                });
-                return;
-            }
-            if (err != null) {
-                AndroidUtilities.runOnUIThread(() -> callback.onResult(err));
-                return;
-            }
-            AndroidUtilities.runOnUIThread(() -> {
+                }
+                if (err != null || !(res instanceof TLRPC.TL_boolTrue)) {
+                    callback.onResult(err != null ? err : ProfileMusicUpload.error("REGRAM_MUSIC_SAVE_FAILED"));
+                    return;
+                }
                 MessagesController.getInstance(account).getSavedMusicIds().update(documentId, save);
                 long selfId = UserConfig.getInstance(account).getClientUserId();
                 TLRPC.UserFull userInfo = MessagesController.getInstance(account).getUserFull(selfId);
@@ -320,8 +359,13 @@ public final class PlayerActions {
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.profileMusicUpdated, selfId);
                 }
                 callback.onResult(null);
-            });
-        });
+            }), ConnectionsManager.RequestFlagFailOnServerErrors);
+        } catch (Exception e) {
+            finished[0] = true;
+            AndroidUtilities.cancelRunOnUIThread(timeout);
+            FileLog.e(e);
+            callback.onResult(ProfileMusicUpload.error("REGRAM_MUSIC_SAVE_FAILED"));
+        }
     }
 
     private interface MessageCallback {

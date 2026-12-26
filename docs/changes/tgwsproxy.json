@@ -1,0 +1,41 @@
+{
+  "project": "https://github.com/Regstar2/tg-ws-proxy-android",
+  "version": "1.11.10",
+  "archive_sha256": "6f38dd4725d86aaffc4e89cc5f005ae4079a854e73e96fa3df9142528b502bc1",
+  "license": "GPL-3.0",
+  "native_path": "native/tgwsproxy",
+  "native_files": 139,
+  "upstream_tree_sha256": "e373b607ab0773d8a10542671cfa0ae18df24bf2af4b16da476003d7fd1de208",
+  "embedded_tree_sha256": "69b4b0bf7f448770e08058009c9036e53bb04e70cfe5462b36a6822ad7edfee3",
+  "adapted": [
+    "tg-ws-proxy.go"
+  ],
+  "modified": [
+    {
+      "path": "TMessagesProj/build.gradle",
+      "before_sha256": "38d1519aa3a5940da018da08784a3ea2ba19105212e636d2757a99db8e7acf97",
+      "sha256": "a1fabb7c61d47d1f2b2a05ed9b39c630e6800a367532722805251544eb7a1d88"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/RegramFeaturesActivity.java",
+      "before_sha256": "38c278cbe6e092674d26d4f90e53249b6c292818af0dd6f5f95e4a645da8ba9f",
+      "sha256": "03816b22bd525359778b180b7278826b68eaa2f6984656324b2d7f86450cd64c"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java",
+      "before_sha256": "7bad3c7623e40bfe3556cf7cc39bc709b02c100539c370fedb02af444b5b0943",
+      "sha256": "07891a6b153a0c4cbc80ccbb8c801c56b82e08f77482ac87e6ddda081d385f75"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsDomains.java": "6fb2b0f5c9b0d902bf8e2f01d9d857035d8abad73c141a9e25476856bd95f554",
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsNative.java": "3d9bdd2e6b9f308899359ab390b2f52b5327d64303d459b2afab8cb428f251f6",
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsPolicy.java": "da034d20f7ff66352db590bfa7204a31fbcac50ac207227f5bac9593fabf7b55",
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsProxy.java": "9f7de3d489915d8655c3715e3710040de1adbfd2a6ebd3e7d35b7da38cafec6f",
+    "TMessagesProj/src/main/java/app/regram/settings/TgWsSettingsActivity.java": "340e8e64573c1641ab887ce44b33bac9f2b7ed288dc15ee569e740b91946991e",
+    "TMessagesProj/src/main/res/values/regram_tgws.xml": "8868a197cf8a28e189b273e1486b990b0cef300b194da9583451f1a369626f4e",
+    "TMessagesProj/src/main/res/values-ru/regram_tgws.xml": "cc51689c84a26f7caf008d5dadacaad47b563874d366d033682fa88c6acb5c41",
+    "TMessagesProj/tgwsproxy/build-android.sh": "640e7a03c27a354b38bbda75db04c8ffe64a97b444a0cf4bd0a86a7e1df683ba",
+    "TMessagesProj/tgwsproxy/regram_jni.c": "3ecdbd0d5ca25ff4c1ba26a3bff9cd5e0c86047da034e55d3a8665ee3612c707"
+  }
+}

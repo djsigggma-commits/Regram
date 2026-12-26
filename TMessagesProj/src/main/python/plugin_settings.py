@@ -10,6 +10,7 @@
 хранилище целиком — иначе выкинутый из кэша ключ остался бы в SharedPreferences.
 """
 
+import copy as _copy
 import json as _json
 import threading as _threading
 
@@ -130,50 +131,43 @@ def get_settings(plugin_id):
         return dict(_cached(plugin_id))
 
 
-# Имя из SDK: все настройки плагина одним dict.
-get_all_settings = get_settings
+def get_all_settings(plugin_id):
+    """Deep copy of every stored setting of *plugin_id* as a dict."""
+    with _lock:
+        return _copy.deepcopy(_cached(plugin_id))
 
 
 def get_plugin_config(plugin_id, key=None, default=None):
-    """Aliases of the SDK names: ``get_plugin_config(id)`` == ``get_settings(id)``.
+    return get_settings(plugin_id) if key is None else get_setting(plugin_id, key, default)
 
-    С ``key=`` — то же, что get_setting(plugin_id, key, default).
-    """
-    if key is None:
-        return get_settings(plugin_id)
-    return get_setting(plugin_id, key, default)
+
+def _reload_screen(plugin_id):
+    if _bridge is not None:
+        try:
+            _bridge.reloadSettingsScreen(plugin_id)
+        except Exception:
+            pass
 
 
 def set_all_settings(plugin_id, settings, reload_settings=False):
-    """Заменить все настройки плагина (значения unknown-типов не хранятся)."""
-    values = dict(settings or {})
+    """Replace every stored setting of *plugin_id* with *settings*."""
+    values = _copy.deepcopy(dict(settings or {}))
+    payload = _json.dumps(encode_values(values), ensure_ascii=False)
     with _lock:
+        if _bridge is not None:
+            try:
+                _bridge.replaceSettings(plugin_id, payload)
+            except Exception:
+                return
         _settings_cache[plugin_id] = values
-        if _bridge is None:
-            return
-        payload = {key: _json.dumps(value, ensure_ascii=False)
-                   for key, value in values.items()}
-        try:
-            _bridge.replaceSettings(plugin_id, _json.dumps(payload, ensure_ascii=False))
-        except Exception:
-            pass
+        _synced[plugin_id] = _snapshot(values)
     if reload_settings:
         _reload_screen(plugin_id)
 
 
 def clear_settings(plugin_id, reload_settings=False):
-    """Сбросить настройки плагина: пустой набор и в кэше, и в хранилище."""
+    """Remove every stored setting of *plugin_id*."""
     set_all_settings(plugin_id, {}, reload_settings=reload_settings)
-
-
-def _reload_screen(plugin_id):
-    """Перерисовать экран настроек плагина, если он открыт."""
-    if _bridge is None:
-        return
-    try:
-        _bridge.reloadSettingsScreen(plugin_id)
-    except Exception:
-        pass
 
 
 def remove_setting(plugin_id, key):

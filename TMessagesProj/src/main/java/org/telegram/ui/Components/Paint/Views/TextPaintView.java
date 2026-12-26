@@ -155,7 +155,7 @@ public class TextPaintView extends EntityView {
         return editText.framePadding == null ? 0 : editText.framePadding.bottom;
     }
 
-    private void updateHint() {
+    protected void updateHint() {
         if (editText.getText().length() <= 0) {
             editText.setHint(LocaleController.getString(R.string.TextPlaceholder));
             editText.setHintTextColor(0x60ffffff);
@@ -364,6 +364,7 @@ public class TextPaintView extends EntityView {
 
     public void updateColor() {
         editText.setShadowLayer(0, 0, 0, 0);
+        editText.setStrokeColor(Color.TRANSPARENT);
         int textColor = swatch.color;
         if (currentType == 0) {
             editText.setFrameColor(swatch.color);
@@ -372,8 +373,11 @@ public class TextPaintView extends EntityView {
             editText.setFrameColor(AndroidUtilities.computePerceivedBrightness(swatch.color) >= .25f ? 0x99000000 : 0x99ffffff);
         } else if (currentType == 2) {
             editText.setFrameColor(AndroidUtilities.computePerceivedBrightness(swatch.color) >= .25f ? Color.BLACK : Color.WHITE);
+        } else if (currentType == 3) {
+            editText.setFrameColor(0);
         } else {
             editText.setFrameColor(0);
+            editText.setStrokeColor(AndroidUtilities.computePerceivedBrightness(swatch.color) >= .25f ? Color.BLACK : Color.WHITE);
         }
         editText.setTextColor(textColor);
         editText.setCursorColor(textColor);
@@ -388,11 +392,16 @@ public class TextPaintView extends EntityView {
             return new RectOld();
         }
         float scale = parentView.getScaleX();
-        float width = getMeasuredWidth() * getScale() + AndroidUtilities.dp(64) / scale;
+        float width = getSelectionWidth() * getScale() + AndroidUtilities.dp(64) / scale;
         float height = getMeasuredHeight() * getScale() + AndroidUtilities.dp(52) / scale;
         float left = (getPositionX() - width / 2.0f) * scale;
         float right = left + width * scale;
         return new RectOld(left, (getPositionY() - (height - editText.getExtendedPaddingTop() - AndroidUtilities.dpf2(4f)) / 2f) * scale, right - left, (height - editText.getExtendedPaddingBottom()) * scale);
+    }
+
+    /** The width the selection frame goes around: the view's. */
+    protected float getSelectionWidth() {
+        return getMeasuredWidth();
     }
 
     protected TextViewSelectionView createSelectionView() {

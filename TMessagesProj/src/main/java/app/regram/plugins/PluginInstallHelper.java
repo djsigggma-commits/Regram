@@ -24,6 +24,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import app.regram.plugins.ui.PluginInstallBottomSheet;
 import app.regram.plugins.ui.PluginPermissionsActivity;import java.util.Map;
@@ -47,7 +50,34 @@ public final class PluginInstallHelper {
             PluginsConstants.PLUGIN_EXT_EAF,   // .eaf
     };
 
+    private static final String INCOMING_PREFIX = "plugin_incoming";
+    private static final long STALE_INCOMING_MS = 60 * 60 * 1000L;
+    private static final Set<String> activeIncoming = ConcurrentHashMap.newKeySet();
+
     private PluginInstallHelper() {
+    }
+
+    private static void releaseIncoming(File file) {
+        if (file == null || !activeIncoming.remove(file.getAbsolutePath())) {
+            return;
+        }
+        if (!file.delete() && file.exists()) {
+            FileLog.e("PluginInstallHelper: cannot delete " + file);
+        }
+    }
+
+    private static void cleanupStaleIncoming(File dir) {
+        File[] stale = dir.listFiles((d, name) -> name.startsWith(INCOMING_PREFIX));
+        if (stale == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (File file : stale) {
+            if (!activeIncoming.contains(file.getAbsolutePath())
+                    && now - file.lastModified() > STALE_INCOMING_MS) {
+                file.delete();
+            }
+        }
     }
 
     /** Расширение файла из ссылки: сперва имя из ContentResolver, потом сам путь. */
@@ -136,33 +166,93 @@ public final class PluginInstallHelper {
         if (ext == null) {
             return false;
         }
-        File cached = copyToCache(activity, uri, ext);
-        if (cached == null) {
-            AndroidUtilities.runOnUIThread(() -> showError(activity,
-                    LocaleController.getString(R.string.PluginsInstallReadError)));
-            return true;
-        }
-        AndroidUtilities.runOnUIThread(() -> PluginsController.getInstance()
-                .showInstallDialog(null, cached.getAbsolutePath(), false));
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            File cached = copyToCache(activity, uri, ext);
+            if (cached == null) {
+                AndroidUtilities.runOnUIThread(() -> showError(activity,
+                        LocaleController.getString(R.string.PluginsInstallReadError)));
+                return;
+            }
+            AndroidUtilities.runOnUIThread(() -> PluginsController.getInstance()
+                    .showInstallDialog(null, cached.getAbsolutePath(), false));
+        });
         return true;
     }
 
+    private static final long MAX_INCOMING_BYTES = 32L * 1024 * 1024;
+
+    private static boolean copyLimited(InputStream in, FileOutputStream out) throws java.io.IOException {
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        int read;
+        while ((read = in.read(buffer)) > 0) {
+            total += read;
+            if (total > MAX_INCOMING_BYTES) {
+                return false;
+            }
+            out.write(buffer, 0, read);
+        }
+        return true;
+    }
+
+    private static boolean insideAppData(Context context, File file) {
+        try {
+            String path = file.getCanonicalPath();
+            android.content.pm.ApplicationInfo info = context.getApplicationInfo();
+            for (String dir : new String[]{info.dataDir, info.deviceProtectedDataDir}) {
+                if (dir == null) {
+                    continue;
+                }
+                String root = new File(dir).getCanonicalPath();
+                if (path.equals(root) || path.startsWith(root + File.separator)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     private static File copyToCache(Activity activity, Uri uri, String ext) {
-        File target = new File(activity.getCacheDir(), "plugin_incoming" + ext);
+        File dir = activity.getCacheDir();
+        try {
+            cleanupStaleIncoming(dir);
+        } catch (Throwable t) {
+            FileLog.e("PluginInstallHelper: cannot clean stale incoming files", t);
+        }
+        File target;
+        try {
+            target = File.createTempFile(INCOMING_PREFIX, ext, dir);
+        } catch (Throwable t) {
+            FileLog.e("PluginInstallHelper: cannot create temp file", t);
+            return null;
+        }
+        activeIncoming.add(target.getAbsolutePath());
+        File copied = copyToFile(activity, uri, target);
+        if (copied == null) {
+            releaseIncoming(target);
+        }
+        return copied;
+    }
+
+    private static File copyToFile(Activity activity, Uri uri, File target) {
         // file:// ContentResolver не открывает — интент из файлового менеджера
         // приходил именно так и упирался в «не удалось прочитать файл».
         // Такой путь читаем напрямую, если он доступен процессу.
         if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
             File direct = new File(uri.getPath());
+            if (insideAppData(activity, direct)) {
+                FileLog.w("PluginInstallHelper: refused app-private path " + direct);
+                return null;
+            }
             if (direct.canRead()) {
+                if (direct.length() > MAX_INCOMING_BYTES) {
+                    return null;
+                }
                 try (InputStream in = new java.io.FileInputStream(direct);
                      FileOutputStream out = new FileOutputStream(target)) {
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = in.read(buffer)) > 0) {
-                        out.write(buffer, 0, read);
-                    }
-                    return target;
+                    return copyLimited(in, out) ? target : null;
                 } catch (Throwable t) {
                     FileLog.e("PluginInstallHelper: cannot read " + direct, t);
                     return null;
@@ -174,12 +264,7 @@ public final class PluginInstallHelper {
             if (in == null) {
                 return null;
             }
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
-            }
-            return target;
+            return copyLimited(in, out) ? target : null;
         } catch (Throwable t) {
             FileLog.e("PluginInstallHelper: cannot read " + uri, t);
             return null;
@@ -218,15 +303,22 @@ public final class PluginInstallHelper {
         if (!controller.isEngineEnabled()) {
             // Не отказываем молча: движок выключен по умолчанию, и пользователю
             // иначе неоткуда узнать, где его включить.
+            final AtomicBoolean proceeding = new AtomicBoolean();
             new AlertDialog.Builder(activity)
                     .setTitle(LocaleController.getString(R.string.PluginsInstallTitle))
                     .setMessage(LocaleController.getString(R.string.PluginsEngineDisabledHint))
                     .setPositiveButton(LocaleController.getString(R.string.PluginsEngineEnableAndInstall),
                             (dialog, which) -> {
+                                proceeding.set(true);
                                 controller.setEngineEnabled(true);
                                 confirmAndInstall(activity, params);
                             })
                     .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                    .setOnDismissListener(dialog -> {
+                        if (!proceeding.get()) {
+                            releaseIncoming(file);
+                        }
+                    })
                     .show();
             return;
         }
@@ -236,6 +328,7 @@ public final class PluginInstallHelper {
             final Map<String, List<String>> offered = offeredPermissions(plugin, capabilities);
             AndroidUtilities.runOnUIThread(() -> {
                 if (activity.isFinishing()) {
+                    releaseIncoming(file);
                     return;
                 }
                 showConsentSheet(activity, file, params, plugin, offered, capabilities);
@@ -307,8 +400,11 @@ public final class PluginInstallHelper {
                                          Plugin plugin,
                                          Map<String, List<String>> offered,
                                          Map<String, List<String>> capabilities) {
-        new PluginInstallBottomSheet(activity, file, params, plugin, offered,
+        final AtomicBoolean installing = new AtomicBoolean();
+        PluginInstallBottomSheet sheet = new PluginInstallBottomSheet(activity, file, params, plugin, offered,
                 (granted, enableAfterInstall) -> {
+                    installing.set(true);
+                    final Runnable restoreGrants = snapshotGrants(plugin);
                     grantOnConsent(plugin, granted);
                     if (plugin != null && plugin.id != null) {
                         // Разбор нужен и потом — на экране разрешений, где
@@ -316,8 +412,33 @@ public final class PluginInstallHelper {
                         // нужна сеть». Перечитывать файл ради этого нельзя.
                         PluginCapabilityScan.store(plugin.id, capabilities);
                     }
-                    install(activity, file, plugin != null ? plugin.id : null, enableAfterInstall);
-                }).show();
+                    install(activity, file, plugin != null ? plugin.id : null, enableAfterInstall, restoreGrants);
+                });
+        sheet.setOnDismissListener(dialog -> {
+            if (!installing.get()) {
+                releaseIncoming(file);
+            }
+        });
+        sheet.show();
+    }
+
+    private static Runnable snapshotGrants(Plugin plugin) {
+        if (plugin == null || TextUtils.isEmpty(plugin.id)
+                || PluginsController.getInstance().getPlugin(plugin.id) == null) {
+            return null;
+        }
+        final String id = plugin.id;
+        final List<String> grants = PluginPermissions.getStored(id);
+        final int level = PluginTrustLevel.getLevel(id);
+        return () -> {
+            PluginTrustLevel.setLevel(id, level);
+            if (grants != null) {
+                PluginPermissions.setGranted(id, grants);
+            } else {
+                PluginPermissions.clear(id);
+            }
+            PluginCapabilityScan.clear(id);
+        };
     }
 
     /**
@@ -351,18 +472,22 @@ public final class PluginInstallHelper {
      *                           установки надо идти его искать и включать.
      */
     private static void install(Activity activity, File file, String consentedId,
-                                boolean enableAfterInstall) {
+                                boolean enableAfterInstall, Runnable restoreGrants) {
         AlertDialog progress = new AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER);
         progress.setMessage(LocaleController.getString(R.string.PluginsInstalling));
         progress.setCanCancel(false);
         progress.show();
         final boolean update = consentedId != null
                 && PluginsController.getInstance().getPlugin(consentedId) != null;
-        PluginsController.getInstance().installPlugin(file, enableAfterInstall, (ok, error, plugin) ->
+        PluginsController.getInstance().installPlugin(file, enableAfterInstall, false, restoreGrants, (ok, error, plugin) ->
                 AndroidUtilities.runOnUIThread(() -> {
+                    releaseIncoming(file);
                     try {
                         progress.dismiss();
                     } catch (Throwable ignored) {
+                    }
+                    if (!ok && restoreGrants != null) {
+                        restoreGrants.run();
                     }
                     if (activity.isFinishing()) {
                         return;
@@ -374,7 +499,6 @@ public final class PluginInstallHelper {
                         }
                         if (enableAfterInstall && isPermissionDenial(error)
                                 && registered != null && registered.id != null) {
-                            PluginsController.getInstance().setPluginEnabled(registered.id, true);
                             showError(activity, humanError(error, consentedId),
                                     plugin == null ? null : plugin.loadDebug);
                             return;
@@ -391,7 +515,9 @@ public final class PluginInstallHelper {
                         return;
                     }
                     if (enableAfterInstall && plugin != null && plugin.id != null) {
-                        PluginsController.getInstance().setPluginEnabled(plugin.id, true);
+                        PluginsController.getInstance().setPluginEnabled(plugin.id, true,
+                                failedId -> showInstalled(plugin, update));
+                        return;
                     }
                     showInstalled(plugin, update);
                 }));
@@ -409,7 +535,7 @@ public final class PluginInstallHelper {
      * Остальные ошибки оставляем как есть: там текст обычно и есть суть
      * (битый архив, нет метаданных), а прятать её было бы хуже.
      */
-    private static boolean isPermissionDenial(CharSequence error) {
+    static boolean isPermissionDenial(CharSequence error) {
         if (error == null) {
             return false;
         }
@@ -448,12 +574,21 @@ public final class PluginInstallHelper {
                 org.telegram.ui.LaunchActivity.getSafeLastFragment();
         CharSequence text = LocaleController.formatString(update ? R.string.PluginsUpdated : R.string.PluginsInstalled,
                 plugin != null ? plugin.getDisplayName() : "");
+        if (!update && plugin != null) {
+            PluginsController.setPluginNew(plugin.id, true);
+        }
         if (fragment == null || fragment.getParentActivity() == null) {
             return;
         }
-        org.telegram.ui.Components.BulletinFactory.of(fragment)
-                .createSimpleBulletin(R.raw.contact_check, text)
-                .show();
+        org.telegram.ui.Components.BulletinFactory factory = org.telegram.ui.Components.BulletinFactory.of(fragment);
+        Plugin installed = plugin == null || plugin.id == null ? null : PluginsController.getInstance().getPlugin(plugin.id);
+        if (installed != null && installed.loaded && installed.hasSettings) {
+            factory.createSimpleBulletin(R.raw.contact_check, text,
+                    LocaleController.getString(R.string.PluginsInstalledOpenSettings),
+                    () -> PluginsController.openPluginSettings(installed.id)).show();
+        } else {
+            factory.createSimpleBulletin(R.raw.contact_check, text).show();
+        }
     }
 
     private static void showError(Activity activity, CharSequence message) {

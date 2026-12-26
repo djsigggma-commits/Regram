@@ -621,6 +621,9 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
     if (radius < 1) {
         return;
     }
+    if (radius > 2900) {
+        radius = 2900;
+    }
 
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) {
@@ -648,33 +651,33 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
     const int r1 = radius + 1;
     const int divsum = SQUARE((div + 1) >> 1);
 
-    // Small buffers
-    int stack[div * 4];
-    zeroClearInt(stack, div * 4);
+    const uint64_t divsum64 = (uint64_t) divsum;
+    const uint64_t divLimit = 255ULL * divsum64 * divsum64;
+    uint32_t divShift = 0;
+    while ((1ULL << divShift) < divLimit) {
+        divShift++;
+    }
+    const uint64_t divMul = ((1ULL << divShift) + divsum64 - 1) / divsum64;
+    auto divide = [divMul, divShift](int sum) -> uint8_t {
+        return (uint8_t) (((uint64_t) (uint32_t) sum * divMul) >> divShift);
+    };
 
-    int vmin[MAX(w, h)];
-    zeroClearInt(vmin, MAX(w, h));
+    // Small buffers
+    std::vector<uint8_t> stackBuffer((size_t) div * 4, 0);
+    uint8_t *stack = stackBuffer.data();
+
+    std::vector<int> vminBuffer((size_t) MAX(w, h), 0);
+    int *vmin = vminBuffer.data();
 
     // Large buffers
-    int *r = new int[wh];
-    int *g = new int[wh];
-    int *b = new int[wh];
-    int *a = new int[wh];
-    zeroClearInt(r, wh);
-    zeroClearInt(g, wh);
-    zeroClearInt(b, wh);
-    zeroClearInt(a, wh);
-
-    const size_t dvcount = 256 * divsum;
-    int *dv = new int[dvcount];
-    int i;
-    for (i = 0; (size_t) i < dvcount; i++) {
-        dv[i] = (i / divsum);
-    }
+    std::vector<uint8_t> blurBuffer((size_t) wh * 4);
+    uint8_t *rgba = blurBuffer.data();
 
     // Variables
+    int i;
     int x, y;
-    int *sir;
+    uint8_t *sir;
+    uint8_t *dst;
     int routsum, goutsum, boutsum, aoutsum;
     int rinsum, ginsum, binsum, ainsum;
     int rsum, gsum, bsum, asum, p, yp;
@@ -714,18 +717,22 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
         stackpointer = radius;
 
         for (x = 0; x < w; x++) {
-            r[yi] = dv[rsum];
-            g[yi] = dv[gsum];
-            b[yi] = dv[bsum];
-            a[yi] = dv[asum];
+            dst = &rgba[(size_t) yi * 4];
+            dst[0] = divide(rsum);
+            dst[1] = divide(gsum);
+            dst[2] = divide(bsum);
+            dst[3] = divide(asum);
 
             rsum -= routsum;
             gsum -= goutsum;
             bsum -= boutsum;
             asum -= aoutsum;
 
-            stackstart = stackpointer - radius + div;
-            sir = &stack[(stackstart % div) * 4];
+            stackstart = stackpointer + r1;
+            if (stackstart >= div) {
+                stackstart -= div;
+            }
+            sir = &stack[stackstart * 4];
 
             routsum -= sir[0];
             goutsum -= sir[1];
@@ -751,8 +758,10 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
             bsum += binsum;
             asum += ainsum;
 
-            stackpointer = (stackpointer + 1) % div;
-            sir = &stack[(stackpointer % div) * 4];
+            if (++stackpointer == div) {
+                stackpointer = 0;
+            }
+            sir = &stack[stackpointer * 4];
 
             routsum += sir[0];
             goutsum += sir[1];
@@ -777,17 +786,17 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
 
             sir = &stack[(i + radius) * 4];
 
-            sir[0] = r[yi];
-            sir[1] = g[yi];
-            sir[2] = b[yi];
-            sir[3] = a[yi];
+            sir[0] = rgba[(size_t) yi * 4];
+            sir[1] = rgba[(size_t) yi * 4 + 1];
+            sir[2] = rgba[(size_t) yi * 4 + 2];
+            sir[3] = rgba[(size_t) yi * 4 + 3];
 
             rbs = r1 - abs(i);
 
-            rsum += r[yi] * rbs;
-            gsum += g[yi] * rbs;
-            bsum += b[yi] * rbs;
-            asum += a[yi] * rbs;
+            rsum += sir[0] * rbs;
+            gsum += sir[1] * rbs;
+            bsum += sir[2] * rbs;
+            asum += sir[3] * rbs;
 
             if (i > 0) {
                 rinsum += sir[0];
@@ -808,17 +817,20 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
         stackpointer = radius;
         for (y = 0; y < h; y++) {
             int offset = stride * y + x * 4;
-            pixels[offset] = dv[rsum];
-            pixels[offset + 1] = dv[gsum];
-            pixels[offset + 2] = dv[bsum];
-            pixels[offset + 3] = dv[asum];
+            pixels[offset] = divide(rsum);
+            pixels[offset + 1] = divide(gsum);
+            pixels[offset + 2] = divide(bsum);
+            pixels[offset + 3] = divide(asum);
             rsum -= routsum;
             gsum -= goutsum;
             bsum -= boutsum;
             asum -= aoutsum;
 
-            stackstart = stackpointer - radius + div;
-            sir = &stack[(stackstart % div) * 4];
+            stackstart = stackpointer + r1;
+            if (stackstart >= div) {
+                stackstart -= div;
+            }
+            sir = &stack[stackstart * 4];
 
             routsum -= sir[0];
             goutsum -= sir[1];
@@ -830,10 +842,10 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
             }
             p = x + vmin[y];
 
-            sir[0] = r[p];
-            sir[1] = g[p];
-            sir[2] = b[p];
-            sir[3] = a[p];
+            sir[0] = rgba[(size_t) p * 4];
+            sir[1] = rgba[(size_t) p * 4 + 1];
+            sir[2] = rgba[(size_t) p * 4 + 2];
+            sir[3] = rgba[(size_t) p * 4 + 3];
 
             rinsum += sir[0];
             ginsum += sir[1];
@@ -845,7 +857,9 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
             bsum += binsum;
             asum += ainsum;
 
-            stackpointer = (stackpointer + 1) % div;
+            if (++stackpointer == div) {
+                stackpointer = 0;
+            }
             sir = &stack[stackpointer * 4];
 
             routsum += sir[0];
@@ -862,11 +876,6 @@ JNIEXPORT void Java_org_telegram_messenger_Utilities_stackBlurBitmap(JNIEnv *env
         }
     }
 
-    delete[] r;
-    delete[] g;
-    delete[] b;
-    delete[] a;
-    delete[] dv;
     AndroidBitmap_unlockPixels(env, bitmap);
 }
 
@@ -891,6 +900,10 @@ JNIEXPORT jboolean JNICALL Java_org_telegram_messenger_Utilities_drawDitheredGra
 
     // gradient colors extracting
     jint *colorsBuffer = env->GetIntArrayElements(colors, 0);
+    if (colorsBuffer == nullptr) {
+        AndroidBitmap_unlockPixels(env, bitmap);
+        return JNI_FALSE;
+    }
     uint8_t *colorsComponents = (uint8_t *) colorsBuffer;
     float colorsF[4][2];
     for (i = 0; i < 4; i++) {
@@ -907,62 +920,68 @@ JNIEXPORT jboolean JNICALL Java_org_telegram_messenger_Utilities_drawDitheredGra
     const int32_t vy = endY - startY;
     const float vSquaredMag = vx * vx + vy * vy;
 
-    float noise, fraction, error, componentF;
-    float *pixelsComponentsF = new float[info.height * info.stride * 4];
-    memset(pixelsComponentsF, 0, info.height * info.stride * 4 * sizeof(float));
+    const int32_t width = (int32_t) info.width;
+    const int32_t height = (int32_t) info.height;
+    float noise, fraction, error, componentF, value;
+    std::vector<float> errorRows((size_t) width * 6, 0.F);
+    float *currentErrors = errorRows.data();
+    float *nextErrors = currentErrors + (size_t) width * 3;
     uint8_t * bitmapPixelsComponents = (uint8_t * )
     pixelsBuffer;
 
     int32_t x, y;
     int32_t offset;
     int32_t position;
-    for (y = 0; y < info.height; y++) {
+    int32_t errorPosition;
+    for (y = 0; y < height; y++) {
         offset = y * info.stride;
-        for (x = 0; x < info.width; x++) {
+        for (x = 0; x < width; x++) {
             // triangular probability density function dither noise
             noise = (rand() - rand()) / 255.F / RAND_MAX;
 
             // alpha channel
             bitmapPixelsComponents[offset + x * 4 + 3] = 255;
 
+            fraction = vSquaredMag > 0.F ? (vx * (x - startX) + vy * (y - startY)) / vSquaredMag : 0.F;
+
             for (i = 0; i < 3; i++) {
                 position = offset + x * 4 + i;
-                fraction = (vx * (x - startX) + vy * (y - startY)) / vSquaredMag;
+                errorPosition = x * 3 + i;
 
                 // gradient interpolation and noise
-                pixelsComponentsF[position] += colorsF[i][0] + fraction * (colorsF[i][1] - colorsF[i][0]) + noise;
+                value = currentErrors[errorPosition] + colorsF[i][0] + fraction * (colorsF[i][1] - colorsF[i][0]) + noise;
 
                 // clamp
-                if (pixelsComponentsF[position] > 1.F) {
-                    pixelsComponentsF[position] = 1.F;
-                } else if (pixelsComponentsF[position] < 0.F) {
-                    pixelsComponentsF[position] = 0.F;
+                if (value > 1.F) {
+                    value = 1.F;
+                } else if (value < 0.F) {
+                    value = 0.F;
                 }
 
                 // draw
-                componentF = roundf(pixelsComponentsF[position] * 255.F);
+                componentF = roundf(value * 255.F);
                 bitmapPixelsComponents[position] = (uint8_t)
                 componentF;
 
                 // floyd-steinberg dithering
-                error = pixelsComponentsF[position] - componentF / 255.F;
-                if (x + 1 < info.width) {
-                    pixelsComponentsF[position + 4] += error * 7.F / 16.F;
-                    if (y + 1 < info.height) {
-                        pixelsComponentsF[position + info.height + 4] += error * 1.F / 16.F;
-                    }
+                error = value - componentF / 255.F;
+                if (x + 1 < width) {
+                    currentErrors[errorPosition + 3] += error * 7.F / 16.F;
                 }
-                if (y + 1 < info.height) {
-                    pixelsComponentsF[position + info.height] += error * 5.F / 16.F;
-                    if (x - 1 >= 0) {
-                        pixelsComponentsF[position + info.height - 4] += error * 3.F / 16.F;
+                if (y + 1 < height) {
+                    if (x > 0) {
+                        nextErrors[errorPosition - 3] += error * 3.F / 16.F;
+                    }
+                    nextErrors[errorPosition] += error * 5.F / 16.F;
+                    if (x + 1 < width) {
+                        nextErrors[errorPosition + 3] += error * 1.F / 16.F;
                     }
                 }
             }
         }
+        std::swap(currentErrors, nextErrors);
+        memset(nextErrors, 0, (size_t) width * 3 * sizeof(float));
     }
-
-    delete[] pixelsComponentsF;
 
     AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;
@@ -1852,6 +1871,40 @@ static void process_alpha8(
     }
 }
 
+// ALPHA_8 output: one byte per pixel, the alpha byte of the RGBA LUT entry.
+static void process_rgba8888_to_a8(
+        const uint8_t * __restrict__ inPx,
+        uint8_t * __restrict__ outPx,
+        uint32_t width, uint32_t height,
+        uint32_t inStride, uint32_t outStride,
+        const uint8_t * __restrict__ lut)
+{
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t * __restrict__ src = inPx  + y * inStride;
+        uint8_t       * __restrict__ dst = outPx + y * outStride;
+        for (uint32_t x = 0; x < width; ++x) {
+            dst[x] = lut[src[3]];
+            src += 4;
+        }
+    }
+}
+
+static void process_alpha8_to_a8(
+        const uint8_t * __restrict__ inPx,
+        uint8_t * __restrict__ outPx,
+        uint32_t width, uint32_t height,
+        uint32_t inStride, uint32_t outStride,
+        const uint8_t * __restrict__ lut)
+{
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t * __restrict__ src = inPx  + y * inStride;
+        uint8_t       * __restrict__ dst = outPx + y * outStride;
+        for (uint32_t x = 0; x < width; ++x) {
+            dst[x] = lut[src[x]];
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // JNI entry point
 //
@@ -1860,7 +1913,7 @@ static void process_alpha8(
 //         [org.telegram.messenger.Utilities]
 //
 // input     — RGBA_8888 or ALPHA_8
-// output    — RGBA_8888, same dimensions as input
+// output    — RGBA_8888 (black, inverted alpha) or ALPHA_8, same dimensions as input
 // intensity — alpha scaling factor in [0, 255]; 255 means "use alpha as-is"
 //
 // Returns true on success, false on error (size mismatch, unsupported format,
@@ -1894,15 +1947,20 @@ Java_org_telegram_messenger_Utilities_applyAlphaInvert(
     const bool inIsA8    = (inInfo.format == ANDROID_BITMAP_FORMAT_A_8);
     const uint32_t inBpp = inIsRgba ? 4u : 1u;
 
+    // Output may be RGBA_8888 (alpha only, black) or ALPHA_8.
+    const bool outIsRgba  = (outInfo.format == ANDROID_BITMAP_FORMAT_RGBA_8888);
+    const bool outIsA8    = (outInfo.format == ANDROID_BITMAP_FORMAT_A_8);
+    const uint32_t outBpp = outIsRgba ? 4u : 1u;
+
     if (__builtin_expect(
             (!inIsRgba && !inIsA8)                            ||
-            outInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+            (!outIsRgba && !outIsA8)                          ||
             inInfo.width   != outInfo.width                   ||
             inInfo.height  != outInfo.height                  ||
             inInfo.width   == 0                               ||
             inInfo.height  == 0                               ||
             inInfo.stride  < inInfo.width * inBpp             ||
-            outInfo.stride < outInfo.width * 4u,
+            outInfo.stride < outInfo.width * outBpp,
             0)) {
         return JNI_FALSE;
     }
@@ -1934,10 +1992,91 @@ Java_org_telegram_messenger_Utilities_applyAlphaInvert(
     const uint32_t so = outInfo.stride;
 
     // Dispatch before the loop so no format branching occurs inside it.
-    if (inIsRgba) {
+    if (outIsA8) {
+        uint8_t lut8[256];
+        for (int i = 0; i < 256; ++i) {
+            lut8[i] = static_cast<uint8_t>(lut[i] >> 24);
+        }
+        if (inIsRgba) {
+            process_rgba8888_to_a8(src, dst, w, h, si, so, lut8);
+        } else {
+            process_alpha8_to_a8(src, dst, w, h, si, so, lut8);
+        }
+    } else if (inIsRgba) {
         process_rgba8888(src, dst, w, h, si, so, lut);
     } else {
         process_alpha8(src, dst, w, h, si, so, lut);
+    }
+
+    AndroidBitmap_unlockPixels(env, outputBitmap);
+    AndroidBitmap_unlockPixels(env, inputBitmap);
+    return JNI_TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// Kotlin: external fun applyMultiply(input: Bitmap, output: Bitmap, factor: Float): Boolean
+//         [org.telegram.messenger.Utilities]
+//
+// output.rgb = round(input.rgb * factor), output.a = 255. Both RGBA_8888, same size.
+// The dark wallpaper's gradient multiplied by the pattern strength.
+// ---------------------------------------------------------------------------
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_org_telegram_messenger_Utilities_applyMultiply(
+        JNIEnv *env,
+        jclass  /*clazz*/,
+        jobject inputBitmap,
+        jobject outputBitmap,
+        jfloat  factor)
+{
+    if (__builtin_expect(env->IsSameObject(inputBitmap, outputBitmap), 0)) {
+        return JNI_FALSE;
+    }
+    AndroidBitmapInfo inInfo{};
+    AndroidBitmapInfo outInfo{};
+    if (AndroidBitmap_getInfo(env, inputBitmap,  &inInfo)  != ANDROID_BITMAP_RESULT_SUCCESS ||
+        AndroidBitmap_getInfo(env, outputBitmap, &outInfo) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return JNI_FALSE;
+    }
+    if (inInfo.width   != outInfo.width                   ||
+        inInfo.height  != outInfo.height                  ||
+        inInfo.format  != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        outInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        inInfo.width   == 0                               ||
+        inInfo.height  == 0                               ||
+        inInfo.stride  < inInfo.width  * 4u               ||
+        outInfo.stride < outInfo.width * 4u) {
+        return JNI_FALSE;
+    }
+    void *inPixels  = nullptr;
+    void *outPixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, inputBitmap, &inPixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return JNI_FALSE;
+    }
+    if (AndroidBitmap_lockPixels(env, outputBitmap, &outPixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        AndroidBitmap_unlockPixels(env, inputBitmap);
+        return JNI_FALSE;
+    }
+
+    const float f = std::max(0.0f, std::min(1.0f, factor));
+    uint8_t lut[256];
+    for (int i = 0; i < 256; ++i) {
+        lut[i] = static_cast<uint8_t>(std::min(255.0f, i * f + 0.5f));
+    }
+
+    const auto *src = static_cast<const uint8_t *>(inPixels);
+    auto       *dst = static_cast<uint8_t *>(outPixels);
+    for (uint32_t y = 0; y < inInfo.height; ++y) {
+        const uint8_t * __restrict__ s = src + y * inInfo.stride;
+        uint8_t       * __restrict__ d = dst + y * outInfo.stride;
+        for (uint32_t x = 0; x < inInfo.width; ++x) {
+            d[0] = lut[s[0]];
+            d[1] = lut[s[1]];
+            d[2] = lut[s[2]];
+            d[3] = 0xFF;
+            s += 4;
+            d += 4;
+        }
     }
 
     AndroidBitmap_unlockPixels(env, outputBitmap);

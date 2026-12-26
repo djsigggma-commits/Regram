@@ -18,10 +18,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
+import app.regram.settings.OpenExteraAiHubActivity;
 import app.regram.settings.OpenExteraAppNavigationActivity;
 import app.regram.settings.OpenExteraAppearanceActivity;
+import app.regram.settings.OpenExteraAyuMomentsActivity;
 import app.regram.settings.OpenExteraChatsActivity;
+import app.regram.settings.OpenExteraCloudActivity;
 import app.regram.settings.OpenExteraGeneralActivity;
+import app.regram.settings.OpenExteraGlyphActivity;
 import app.regram.settings.OpenExteraOtherActivity;
 import app.regram.settings.OpenExteraSettingsActivity;
 
@@ -163,6 +167,10 @@ public class SettingsRegistry {
         icons.put(OpenExteraChatsActivity.class, R.drawable.msg_discussion);
         icons.put(OpenExteraOtherActivity.class, R.drawable.msg_fave);
         icons.put(OpenExteraAppNavigationActivity.class, R.drawable.msg_list);
+        icons.put(OpenExteraAyuMomentsActivity.class, R.drawable.ayu_ghost);
+        icons.put(OpenExteraAiHubActivity.class, R.drawable.ai_chat);
+        icons.put(OpenExteraCloudActivity.class, R.drawable.cloud_sync);
+        icons.put(OpenExteraGlyphActivity.class, R.drawable.deproko_baseline_lamp_filled_24);
         return icons;
     }
 

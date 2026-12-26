@@ -2,8 +2,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="regram_termux.xml" />
+        <exclude domain="sharedpref" path="regram_local_notes.xml" />
+        <exclude domain="sharedpref" path="regram_settings_history.xml" />
+        <exclude domain="sharedpref" path="regram_chat_tools.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="regram_termux.xml" />
+        <exclude domain="sharedpref" path="regram_local_notes.xml" />
+        <exclude domain="sharedpref" path="regram_settings_history.xml" />
+        <exclude domain="sharedpref" path="regram_chat_tools.xml" />
     </device-transfer>
 </data-extraction-rules>

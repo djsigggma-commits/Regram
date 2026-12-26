@@ -218,6 +218,13 @@ object ChatsConfig {
     @JvmField
     val wideFeedPosts = addConfig("OEChatsWideFeedPosts", ConfigItem.configTypeBool, false)
 
+    @JvmField val swipeIncoming = addConfig("RegramSwipeIn", ConfigItem.configTypeInt, 0)
+    @JvmField val swipeOutgoing = addConfig("RegramSwipeOut", ConfigItem.configTypeInt, 0)
+    @JvmField val swipeDistance = addConfig("RegramSwipeDp", ConfigItem.configTypeInt, 50)
+    @JvmField val incomingRadius = addConfig("RegramRadiusIn", ConfigItem.configTypeInt, -1)
+    @JvmField val outgoingRadius = addConfig("RegramRadiusOut", ConfigItem.configTypeInt, -1)
+    @JvmField val joinedRadius = addConfig("RegramRadiusJoined", ConfigItem.configTypeInt, 6)
+
     /** Убрать «хвостик» пузыря (только UI). */
     @JvmField
     val removeMessageTail = addConfig("OEChatsRemoveMessageTail", ConfigItem.configTypeBool, true)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramMusicProfileUploading">Загружаем аудио в Telegram для добавления в профиль…</string>
+    <string name="RegramMusicProfileDownloadFailed">Не удалось скачать аудио. Попробуйте ещё раз.</string>
+    <string name="RegramMusicProfileSaveFailed">Не удалось добавить аудио в профиль. Попробуйте ещё раз.</string>
+    <string name="RegramMusicProfileTimeout">Добавление аудио заняло слишком много времени. Проверьте соединение и повторите попытку.</string>
+    <string name="RegramMusicProfileAccountChanged">Аккаунт изменился. Добавьте аудио ещё раз из текущего аккаунта.</string>
+</resources>

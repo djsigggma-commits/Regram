@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -184,8 +185,20 @@ public class DrawerLayoutContainer extends FrameLayout {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        if (actionBarLayout != null && actionBarLayout.getParent() == this) {
-            actionBarLayout.parentDraw(this, canvas);
+        if (actionBarLayout != null) {
+            // The window background is marked opaque but draws nothing. During a back
+            // animation neither clipped fragment is guaranteed to cover the system bar.
+            // Fill under both fragments in window coordinates, not in either moving layer.
+            final int bottomInset = systemAndCutoutInsets.bottom;
+            if (bottomInset > 0) {
+                final int barColor = internalNavbarPaint.getColor();
+                final int color = internalNavbarPaint.getAlpha() == 255 ? barColor : ColorUtils.compositeColors(
+                    barColor, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundGray), 255));
+                canvas.drawRect(0, Math.max(0, getHeight() - bottomInset), getWidth(), getHeight(), Theme.fillingPaint(color));
+            }
+            if (actionBarLayout.getParent() == this) {
+                actionBarLayout.parentDraw(this, canvas);
+            }
         }
 
         super.dispatchDraw(canvas);
@@ -243,6 +256,9 @@ public class DrawerLayoutContainer extends FrameLayout {
             AndroidUtilities.statusBarHeight = systemInsets.top;
             AndroidUtilities.navigationBarHeight = systemInsets.bottom;
 
+            if (systemAndCutoutInsets.bottom != systemInsets.bottom) {
+                invalidate();
+            }
             systemAndCutoutInsets = systemInsets;
             systemAndCutoutAndImeInsets = systemAndImeInsets;
             requestLayout();

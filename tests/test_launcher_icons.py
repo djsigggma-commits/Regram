@@ -10,12 +10,13 @@ RES = ROOT / "TMessagesProj/src/branding/res"
 
 
 def test_adaptive_icons_use_supplied_artwork():
-    for name in ("ic_launcher_regram", "ic_launcher_regram_round"):
-        root = ET.parse(RES / "mipmap-anydpi-v26" / f"{name}.xml").getroot()
-        android_drawable = "{http://schemas.android.com/apk/res/android}drawable"
-        assert root.find("background").get(android_drawable) == "@drawable/regram_launcher_background"
-        assert root.find("foreground").get(android_drawable) == "@drawable/regram_launcher_foreground"
-        assert root.find("monochrome").get(android_drawable) == "@drawable/regram_launcher_monochrome"
+    android_drawable = "{http://schemas.android.com/apk/res/android}drawable"
+    for suffix in ("", "-night"):
+        for name in ("ic_launcher_regram", "ic_launcher_regram_round"):
+            root = ET.parse(RES / f"mipmap{suffix}-anydpi-v26" / f"{name}.xml").getroot()
+            assert root.tag == "adaptive-icon"
+            for layer in ("background", "foreground", "monochrome"):
+                assert root.find(layer).get(android_drawable) == f"@drawable/regram_launcher_{layer}"
     for variant in ("drawable-nodpi", "drawable-night-nodpi"):
         for name in ("art", "background", "foreground", "monochrome"):
             assert (RES / variant / f"regram_launcher_{name}.png").is_file()
@@ -43,19 +44,32 @@ def test_light_and_dark_icons_are_exactly_the_supplied_artwork():
             expected = artwork.resize((432, 432), image.Resampling.LANCZOS)
             with image.open(RES / f"drawable{qualifier}-nodpi" / "regram_launcher_art.png") as icon:
                 assert icon.convert("RGBA").tobytes() == expected.tobytes()
-            with image.open(RES / f"drawable{qualifier}-nodpi" / "regram_launcher_background.png") as background:
-                assert background.size == (432, 432)
-                assert background.getpixel((0, 0)) == background.getpixel((216, 216)) == artwork.getpixel((0, 0))
-            with image.open(RES / f"drawable{qualifier}-nodpi" / "regram_launcher_foreground.png") as layer:
-                assert layer.size == (432, 432)
-                assert layer.getchannel("A").getbbox() == (84, 84, 348, 348)
-                assert layer.crop((84, 84, 348, 348)).tobytes() == artwork.resize(
-                    (264, 264), image.Resampling.LANCZOS).tobytes()
             for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96),
                                   ("xxhdpi", 144), ("xxxhdpi", 192)):
                 with image.open(RES / f"mipmap{qualifier}-{density}" / "ic_launcher_regram.png") as icon:
                     assert icon.convert("RGBA").tobytes() == artwork.resize(
                         (size, size), image.Resampling.LANCZOS).tobytes()
+
+
+def test_adaptive_layers_fill_mask_without_a_square_foreground():
+    image = pytest.importorskip("PIL.Image")
+    for theme, qualifier in (("light", ""), ("dark", "-night")):
+        directory = RES / f"drawable{qualifier}-nodpi"
+        with image.open(ROOT / f"logo/icon_{theme}.png") as artwork, \
+             image.open(directory / "regram_launcher_background.png") as background, \
+             image.open(directory / "regram_launcher_foreground.png") as foreground:
+            assert background.size == foreground.size == (432, 432)
+            assert background.getchannel("A").getextrema() == (255, 255)
+            # The decorated background reaches through the visible edge into the bleed.
+            assert background.getpixel((330, 0)) == background.getpixel((330, 72))
+            assert background.getpixel((330, 0)) != background.getpixel((216, 216))
+            # Only the plane moves with Android's foreground, not an entire tile.
+            x0, y0, x1, y1 = foreground.getchannel("A").getbbox()
+            assert 84 <= x0 < x1 <= 348 and 84 <= y0 < y1 <= 348
+            assert 150 <= x1 - x0 <= 175
+            assert foreground.getpixel((160, 165))[3] == 0
+            assert foreground.getpixel((244, 169)) == (*artwork.getpixel((650, 365)), 255)
+            assert background.getpixel((244, 169)) == (*artwork.getpixel((540, 250)), 255)
 
 
 def test_in_app_icon_previews_use_layers_and_intro_has_no_zoom():

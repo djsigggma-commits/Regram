@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramSettingsTitle">re:gram settings</string>
+    <string name="RegramSettingsTagline">Your messenger. Your way.</string>
+    <string name="RegramSettingsSearch">Search settings</string>
+    <string name="RegramSettingsUpdates">Updates</string>
+    <string name="RegramSettingsCloud">Settings cloud sync</string>
+    <string name="RegramSettingsPersonalization">Make it yours</string>
+    <string name="RegramSettingsCapabilities">More possibilities</string>
+    <string name="RegramSettingsGeneralHint">Translation, downloads and connection</string>
+    <string name="RegramSettingsAppearanceHint">Themes, fonts and interface</string>
+    <string name="RegramSettingsChatsHint">Messages, media and gestures</string>
+    <string name="RegramSettingsFeaturesHint">Exclusive tools for your messenger</string>
+    <string name="RegramSettingsPluginsHint">Extensions and new possibilities</string>
+    <string name="RegramSettingsOtherHint">Experiments, backups and more</string>
+</resources>

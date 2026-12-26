@@ -1,5 +1,6 @@
 package org.telegram.ui.Components;
 
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
@@ -580,6 +581,8 @@ public class PasscodeView extends FrameLayout implements NotificationCenter.Noti
                         backgroundDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
                         backgroundDrawable.draw(canvas);
                     } else {
+                        // a negative value (system bar insets) would leave the bottom edge uncovered
+                        final int keyboardHeight = Math.max(0, PasscodeView.this.keyboardHeight);
                         float scaleX = (float) getMeasuredWidth() / (float) backgroundDrawable.getIntrinsicWidth();
                         float scaleY = (float) (getMeasuredHeight() + keyboardHeight) / (float) backgroundDrawable.getIntrinsicHeight();
                         float scale = Math.max(scaleX, scaleY);
@@ -1007,6 +1010,9 @@ public class PasscodeView extends FrameLayout implements NotificationCenter.Noti
      * rim, no shadow. The buttons are measured with {@link #BUTTON_SIZE}, so it is a circle.
      */
     private Drawable createGlass(View view) {
+        if (QrGlass.isFlat()) {
+            return Theme.createRoundRectDrawable(dp(BUTTON_SIZE / 2), QrGlass.flatFill());
+        }
         final BlurredBackgroundProviderBuilder provider = new BlurredBackgroundProviderBuilder(null)
             .setBackgroundColor((r, isDark) -> QrGlass.controlFill());
         if (!QrRender.hasNodes()) {

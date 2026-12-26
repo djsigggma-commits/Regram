@@ -43,6 +43,10 @@ public final class PluginIcons {
      *         разобраны); картинка приедет позже.
      */
     public static boolean apply(BackupImageView imageView, Plugin plugin, Runnable onLoaded) {
+        return apply(imageView, plugin, UserConfig.selectedAccount, "100_100", onLoaded);
+    }
+
+    public static boolean apply(BackupImageView imageView, Plugin plugin, int account, String filter, Runnable onLoaded) {
         if (imageView == null || plugin == null || TextUtils.isEmpty(plugin.icon)) {
             return false;
         }
@@ -68,7 +72,8 @@ public final class PluginIcons {
 
         TLRPC.TL_inputStickerSetShortName input = new TLRPC.TL_inputStickerSetShortName();
         input.short_name = pack;
-        MediaDataController.getInstance(UserConfig.selectedAccount)
+        imageView.getImageReceiver().setCurrentAccount(account);
+        MediaDataController.getInstance(account)
                 .getStickerSet(input, 0, false, set -> {
                     if (set == null || set.documents == null || index >= set.documents.size()) {
                         return;
@@ -77,9 +82,10 @@ public final class PluginIcons {
                         return;  // ячейку успели отдать другому плагину
                     }
                     TLRPC.Document document = set.documents.get(index);
+                    if (document == null) return;
                     Drawable thumb = DocumentObject.getSvgThumb(document,
                             Theme.key_windowBackgroundWhiteGrayIcon, 0.2f);
-                    imageView.setImage(ImageLocation.getForDocument(document), "100_100",
+                    imageView.setImage(ImageLocation.getForDocument(document), filter,
                             thumb, 0, document);
                     imageView.setVisibility(android.view.View.VISIBLE);
                     imageView.invalidate();

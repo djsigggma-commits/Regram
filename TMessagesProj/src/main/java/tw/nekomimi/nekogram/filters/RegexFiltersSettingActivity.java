@@ -42,7 +42,6 @@ import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.ui.cells.FiltersChatCell;
 import tw.nekomimi.nekogram.ui.cells.HeaderCell;
-import tw.nekomimi.nekogram.utils.AlertUtil;
 import xyz.nextalone.nagram.NaConfig;
 
 public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
@@ -54,11 +53,13 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
     private int filtersHeaderRow;
     private int sharedFiltersPageRow;
     private int userFiltersPageRow;
+    private int exclusionsPageRow;
     private int dividerRow;
     private int chatFiltersHeaderRow;
     private int chatFiltersStartRow;
     private int chatFiltersEndRow;
     private int addChatFilterBtnRow;
+    private int bottomDividerRow;
 
     public RegexFiltersSettingActivity() {
     }
@@ -74,11 +75,13 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
         filtersHeaderRow = -1;
         sharedFiltersPageRow = -1;
         userFiltersPageRow = -1;
+        exclusionsPageRow = -1;
         dividerRow = -1;
         chatFiltersHeaderRow = -1;
         chatFiltersStartRow = -1;
         chatFiltersEndRow = -1;
         addChatFilterBtnRow = -1;
+        bottomDividerRow = -1;
 
         filtersOptionHeaderRow = rowCount++;
         regexFiltersEnableInChatsRow = rowCount++;
@@ -88,6 +91,7 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
         filtersHeaderRow = rowCount++;
         sharedFiltersPageRow = rowCount++;
         userFiltersPageRow = rowCount++;
+        exclusionsPageRow = rowCount++;
         dividerRow = rowCount++;
         // Chat-specific filters section
         chatFiltersHeaderRow = rowCount++;
@@ -96,6 +100,7 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
         chatFiltersStartRow = rowCount;
         rowCount += chatEntries.size();
         chatFiltersEndRow = rowCount;
+        bottomDividerRow = rowCount++;
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -140,7 +145,7 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
                             text = clipboard.getPrimaryClip().getItemAt(0).coerceToText(context);
                         }
                         if (text == null) {
-                            AlertUtil.showToast("empty data");
+                            BulletinFactory.of(RegexFiltersSettingActivity.this).createSimpleBulletin(R.raw.error, getString(R.string.RegexFiltersImportError)).show();
                             return;
                         }
                         String json = text.toString().trim();
@@ -387,6 +392,8 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
             presentFragment(new RegexSharedFiltersListActivity());
         } else if (position == userFiltersPageRow) {
             presentFragment(new ShadowBanListActivity());
+        } else if (position == exclusionsPageRow) {
+            presentFragment(new RegexFiltersExclusionsListActivity());
         } else if (position == addChatFilterBtnRow) {
             presentFragment(getDialogsActivity());
         } else if (position >= chatFiltersStartRow && position < chatFiltersEndRow) {
@@ -491,14 +498,16 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position, boolean payload) {
             switch (holder.getItemViewType()) {
                 case TYPE_SHADOW:
-                    holder.itemView.setBackground(Theme.getThemedDrawable(mContext, R.drawable.greydivider, Theme.key_windowBackgroundGrayShadow));
+                    holder.itemView.setBackground(Theme.getThemedDrawable(mContext,
+                            position == bottomDividerRow ? R.drawable.greydivider_bottom : R.drawable.greydivider,
+                            Theme.key_windowBackgroundGrayShadow));
                     break;
                 case TYPE_CHECK:
                     TextCheckCell textCheckCell = (TextCheckCell) holder.itemView;
                     if (position == regexFiltersEnableInChatsRow) {
                         textCheckCell.setTextAndCheck(getString(R.string.RegexFiltersEnableInChats), NaConfig.INSTANCE.getRegexFiltersEnableInChats().Bool(), true);
                     } else if (position == ignoreBlockedRow) {
-                        textCheckCell.setTextAndCheck(getString(R.string.IgnoreBlocked), NekoConfig.ignoreBlocked.Bool(), true);
+                        textCheckCell.setTextAndCheck(getString(R.string.IgnoreBlocked), NekoConfig.ignoreBlocked.Bool(), false);
                     }
                     break;
                 case TYPE_TEXT:
@@ -512,7 +521,9 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
                         settingsCell.setTextAndValue(getString(R.string.RegexFiltersSharedHeader), String.valueOf(AyuFilter.getRegexFilters().size()), true);
                     } else if (position == userFiltersPageRow) {
                         int count = AyuFilter.getCustomFilteredUsersList().size() + AyuFilter.getBlockedChannelsCount();
-                        settingsCell.setTextAndValue(getString(R.string.ShadowBan), String.valueOf(count), false);
+                        settingsCell.setTextAndValue(getString(R.string.ShadowBan), String.valueOf(count), true);
+                    } else if (position == exclusionsPageRow) {
+                        settingsCell.setTextAndValue(getString(R.string.RegexFiltersExclusions), String.valueOf(AyuFilter.getExcludedDialogsCount()), false);
                     }
                     break;
                 case TYPE_ACCOUNT:
@@ -543,11 +554,11 @@ public class RegexFiltersSettingActivity extends BaseNekoSettingsActivity {
 
         @Override
         public int getItemViewType(int position) {
-            if (position == filtersOptionDividerRow || position == dividerRow) {
+            if (position == filtersOptionDividerRow || position == dividerRow || position == bottomDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == filtersHeaderRow || position == filtersOptionHeaderRow || position == chatFiltersHeaderRow) {
                 return TYPE_HEADER;
-            } else if (position == sharedFiltersPageRow || position == userFiltersPageRow) {
+            } else if (position == sharedFiltersPageRow || position == userFiltersPageRow || position == exclusionsPageRow) {
                 return TYPE_SETTINGS;
             } else if (position == addChatFilterBtnRow) {
                 return TYPE_TEXT;

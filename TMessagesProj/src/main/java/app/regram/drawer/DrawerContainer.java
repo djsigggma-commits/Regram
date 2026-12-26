@@ -42,7 +42,6 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.ui.ActionBar.ActionBarLayout;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.DrawerLayoutContainer;
 import org.telegram.ui.ActionBar.INavigationLayout;
@@ -59,7 +58,7 @@ import org.telegram.ui.ProxyListActivity;
 import org.telegram.ui.SelectAnimatedEmojiDialog;
 import org.telegram.ui.ThemeActivity;
 
-import xyz.nextalone.nagram.NaConfig;
+import app.regram.utils.UtilsConfig;
 
 /**
  * Собственная шторка бокового меню exteraGram: панель шириной min(300dp, экран − 56dp),
@@ -114,6 +113,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
     private int drawerWidth;
     private float progress;
     private boolean isOpen;
+    private boolean proxyStatusDirty;
     private boolean isAnimating;
     private boolean tracking;
     private boolean startedEdgeSwipe;
@@ -174,6 +174,10 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
 
     public boolean isDrawerOpen() {
         return progress > 0.001f || isAnimating || predictiveBackInProgress;
+    }
+
+    private boolean isContentVisible() {
+        return isOpen || tracking || isDrawerOpen();
     }
 
     /** При выключенном флаге сразу закрывается. */
@@ -560,7 +564,7 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         cancelAnimations();
         isAnimating = true;
         final float targetOffset = drawerWidth * target;
-        if (useSpringAnimations()) {
+        if (UtilsConfig.transitionAnimation() != UtilsConfig.TRANSITION_DEFAULT) {
             final SpringAnimation animation = new SpringAnimation(this, DRAWER_OFFSET);
             springAnimation = animation;
             animation.setSpring(new SpringForce(targetOffset)
@@ -614,18 +618,6 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
             }
         });
         animator.start();
-    }
-
-    /**
-     * Аналог {@code ExteraConfig.getSpringAnimations()} (дефолт true) у нас живёт
-     * в NagramX как стиль анимации «назад» (см. {@code UtilsConfig.applyMotionDefaults}).
-     */
-    private static boolean useSpringAnimations() {
-        try {
-            return NaConfig.INSTANCE.getBackAnimationStyle().Int() == ActionBarLayout.BACK_ANIMATION_SPRING;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private long getAnimationDuration(float target, boolean fast) {
@@ -969,6 +961,10 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         } else {
             menuView.clearMenu();
         }
+        if (proxyStatusDirty) {
+            proxyStatusDirty = false;
+            headerView.updateProxyStatus();
+        }
     }
 
     private void updateColors() {
@@ -1260,13 +1256,17 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         if (id == NotificationCenter.mainUserInfoChanged
                 || id == NotificationCenter.userEmojiStatusUpdated
                 || id == NotificationCenter.currentUserPremiumStatusChanged) {
-            refreshAccountViews(account, true);
+            if (isContentVisible()) {
+                refreshAccountViews(account, true);
+            }
         } else if (id == NotificationCenter.updateInterfaces) {
-            final boolean drawerVisible = isDrawerOpen();
+            if (!isContentVisible()) {
+                return;
+            }
             if (args.length > 0 && args[0] instanceof Integer) {
                 refreshAccountViews(account, (Integer) args[0]);
             }
-            if (drawerVisible) {
+            if (account == UserConfig.selectedAccount) {
                 menuView.updateUnreadCounters(UserConfig.selectedAccount);
             }
         } else if (id == NotificationCenter.didSetNewTheme) {
@@ -1274,21 +1274,34 @@ public class DrawerContainer extends FrameLayout implements NotificationCenter.N
         } else if (id == NotificationCenter.themeAccentListUpdated) {
             AndroidUtilities.runOnUIThread(this::updateColors);
         } else if (id == NotificationCenter.notificationsCountUpdated) {
-            accountPickerView.updateUnreadCounters();
-            menuView.updateUnreadCounters(UserConfig.selectedAccount);
+            if (isContentVisible()) {
+                accountPickerView.updateUnreadCounters();
+                menuView.updateUnreadCounters(UserConfig.selectedAccount);
+            }
         } else if (id == NotificationCenter.reloadInterface) {
-            headerView.updateUserInfo();
-            accountPickerView.updateUnreadCounters();
-            menuView.updateUnreadCounters(UserConfig.selectedAccount);
+            if (isContentVisible()) {
+                headerView.updateUserInfo();
+                accountPickerView.updateUnreadCounters();
+                menuView.updateUnreadCounters(UserConfig.selectedAccount);
+            }
             updateColors();
         } else if (id == NotificationCenter.attachMenuBotsDidLoad) {
             if (account == UserConfig.selectedAccount && isOpen) {
                 refreshContents();
             }
         } else if (id == NotificationCenter.proxySettingsChanged || id == NotificationCenter.proxyPingUpdated || id == NotificationCenter.didUpdateConnectionState) {
-            headerView.updateProxyStatus();
+            if (id == NotificationCenter.didUpdateConnectionState && account != UserConfig.selectedAccount) {
+                return;
+            }
+            if (isContentVisible()) {
+                headerView.updateProxyStatus();
+            } else {
+                proxyStatusDirty = true;
+            }
         } else if (id == NotificationCenter.appDidLogout) {
-            refreshAccountViews(account, true);
+            if (isContentVisible()) {
+                refreshAccountViews(account, true);
+            }
             if (isOpen) {
                 closeDrawer(false);
             }

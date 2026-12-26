@@ -24,7 +24,6 @@ import org.webrtc.Logging;
 import org.webrtc.ScreenCapturerAndroid;
 import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
-import org.webrtc.voiceengine.WebRtcAudioRecord;
 
 public class VideoCapturerDevice {
 
@@ -44,10 +43,11 @@ public class VideoCapturerDevice {
     private int currentWidth;
     private int currentHeight;
 
-    private long nativePtr;
+    private volatile long nativePtr;
 
     private static VideoCapturerDevice[] instance = new VideoCapturerDevice[2];
     private CapturerObserver nativeCapturerObserver;
+    private CameraRotationObserver cameraRotationObserver;
 
     public VideoCapturerDevice(boolean screencast) {
         if (Build.VERSION.SDK_INT < 18) {
@@ -145,7 +145,7 @@ public class VideoCapturerDevice {
                     return;
                 }
                 if (videoCapturer == null) {
-                    videoCapturer = new ScreenCapturerAndroid(mediaProjectionPermissionResultData, new MediaProjection.Callback() {
+                    videoCapturer = new ScreenCapturer(mediaProjectionPermissionResultData, new MediaProjection.Callback() {
                         @Override
                         public void onStop() {
                             AndroidUtilities.runOnUIThread(() -> {
@@ -162,17 +162,14 @@ public class VideoCapturerDevice {
                     currentHeight = size.y;
                     videoCapturerSurfaceTextureHelper = SurfaceTextureHelper.create("ScreenCapturerThread", eglBase.getEglBaseContext());
                     handler.post(() -> {
-                        if (videoCapturerSurfaceTextureHelper == null || nativePtr == 0) {
+                        long capturerPtr = nativePtr;
+                        if (videoCapturerSurfaceTextureHelper == null || capturerPtr == 0) {
                             return;
                         }
-                        nativeCapturerObserver = nativeGetJavaVideoCapturerObserver(nativePtr);
+                        nativeCapturerObserver = nativeGetJavaVideoCapturerObserver(capturerPtr);
                         videoCapturer.initialize(videoCapturerSurfaceTextureHelper, ApplicationLoader.applicationContext, nativeCapturerObserver);
                         FileLog.d("VideoCapturerDevice init(" + ptr + "): videoCapturer.startCapture SCREEN");
                         videoCapturer.startCapture(size.x, size.y, CAPTURE_FPS);
-                        WebRtcAudioRecord audioRecord = WebRtcAudioRecord.Instance;
-                        if (audioRecord != null) {
-                            audioRecord.initDeviceAudioRecord(((ScreenCapturerAndroid) videoCapturer).getMediaProjection());
-                        }
                     });
                 }
             } else {
@@ -228,17 +225,24 @@ public class VideoCapturerDevice {
                     });
                     videoCapturerSurfaceTextureHelper = SurfaceTextureHelper.create("VideoCapturerThread", eglBase.getEglBaseContext());
                     handler.post(() -> {
-                        if (videoCapturerSurfaceTextureHelper == null) {
+                        long capturerPtr = nativePtr;
+                        if (videoCapturerSurfaceTextureHelper == null || capturerPtr == 0) {
                             return;
                         }
-                        nativeCapturerObserver = nativeGetJavaVideoCapturerObserver(nativePtr);
-                        videoCapturer.initialize(videoCapturerSurfaceTextureHelper, ApplicationLoader.applicationContext, nativeCapturerObserver);
+                        nativeCapturerObserver = nativeGetJavaVideoCapturerObserver(capturerPtr);
+                        cameraRotationObserver = new CameraRotationObserver(nativeCapturerObserver, enumerator.isFrontFacing(cameraName));
+                        videoCapturer.initialize(videoCapturerSurfaceTextureHelper, ApplicationLoader.applicationContext, cameraRotationObserver);
                         FileLog.d("VideoCapturerDevice init(" + ptr + "): videoCapturer.startCapture CAMERA");
                         videoCapturer.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS);
                     });
                 } else {
                     FileLog.d("VideoCapturerDevice init(" + ptr + "): videoCapturer.switchCamera CAMERA");
-                    handler.post(() -> ((CameraVideoCapturer) videoCapturer).switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+                    final boolean frontFacing = enumerator.isFrontFacing(cameraName);
+                    handler.post(() -> {
+                        if (cameraRotationObserver != null) {
+                            cameraRotationObserver.setFrontFacing(frontFacing);
+                        }
+                        ((CameraVideoCapturer) videoCapturer).switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
                         @Override
                         public void onCameraSwitchDone(boolean isFrontCamera) {
                             AndroidUtilities.runOnUIThread(() -> {
@@ -250,9 +254,12 @@ public class VideoCapturerDevice {
 
                         @Override
                         public void onCameraSwitchError(String errorDescription) {
-
+                            if (cameraRotationObserver != null) {
+                                cameraRotationObserver.setFrontFacing(!frontFacing);
+                            }
                         }
-                    }, cameraName));
+                    }, cameraName);
+                    });
                 }
             }
         });
@@ -336,12 +343,6 @@ public class VideoCapturerDevice {
                 }
             }
             handler.post(() -> {
-                if (videoCapturer instanceof ScreenCapturerAndroid) {
-                    WebRtcAudioRecord audioRecord = WebRtcAudioRecord.Instance;
-                    if (audioRecord != null) {
-                        audioRecord.stopDeviceAudioRecord();
-                    }
-                }
                 if (videoCapturer != null) {
                     FileLog.d("VideoCapturerDevice onDestroy: videoCapturer.stopCapture");
                     try {

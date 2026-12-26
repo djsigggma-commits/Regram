@@ -26,6 +26,7 @@ def test_actual_link_paths_generate_regramoff_and_accept_legacy(tmp_path):
     methods='\n'.join(method(source,s) for s in (
         'private static boolean isRegramHost(',
         'public static boolean isDeepLink(',
+        'private static String categoryForKey(',
         'public static String linkPathFor(',
     ))
     code='import java.util.*; public class PathsTest {\n'+constants+'\n'+screens+'\n'+methods+'''
@@ -46,7 +47,7 @@ def test_actual_link_paths_generate_regramoff_and_accept_legacy(tmp_path):
         assert ("https://t.me/"+linkPathFor("exteraless")+"?r=plugins").equals("https://t.me/regramoff/settings?r=plugins");
         assert isDeepLink("regramoff/plugins")&&isDeepLink("exteraless/plugins");
         assert linkPathFor(null)==null;
-        assert linkPathFor("translator").equals("nasettings/translator");
+        assert linkPathFor("translator").equals("regramoff/settings");
         assert isDeepLink("nasettings/translator");
         for(String path:new String[]{null,"","regramoff","exteraless","regramoff/","regramoff/unknown",
             "regramoff/settings/extra","regramoff-other/settings","notregramoff/settings","other/settings"})assert !isDeepLink(path):path;
@@ -64,8 +65,11 @@ def test_dispatch_and_all_copy_surfaces_share_the_canonical_path_helper():
     for rel in (
         'tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java',
         'tw/nekomimi/nekogram/settings/BaseNekoXSettingsActivity.java',
-        'app/regram/settings/OpenExteraAppNavigationActivity.java',
+        'tw/nekomimi/nekogram/settings/NekoPasscodeSettingsActivity.java',
+        'org/telegram/ui/ReactionsDoubleTapManageActivity.java',
     ):
-        assert 'SettingsHelper.linkPathFor(' in (JAVA/rel).read_text()
+        text = (JAVA/rel).read_text()
+        assert 'SettingsHelper.settingsLink(' in text and 't.me/nasettings' not in text
+    assert 'SettingsHelper.linkPathFor(' in (JAVA/'app/regram/settings/OpenExteraAppNavigationActivity.java').read_text()
     launch=(JAVA/'org/telegram/ui/LaunchActivity.java').read_text()
     assert 'SettingsHelper.isDeepLink(path)' in launch

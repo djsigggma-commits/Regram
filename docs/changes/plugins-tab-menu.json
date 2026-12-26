@@ -1,0 +1,37 @@
+{
+  "reference": "Plugins Tab 1.4.3 by @limeplug",
+  "reference_sha256": "156236e709365f88e4e60431bed654526255368ee5db5da4ea9bf6b84f33fa52",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java",
+      "before_sha256": "8f9d6aee786b5a685634b06713b05dd176b098a87a4ee021a1d5223585674e1e",
+      "sha256": "1fcae31fa3424ecb0217a544f5174b9fc7b427c3ebed6d2a7760013f6afa8dca"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/OpenExteraAppNavigationActivity.java",
+      "before_sha256": "405ea194e968f571e1567e2dbf90ab1ae681b27a15ac07bca9d1d663a8bca22d",
+      "sha256": "30ce18e51f4fd895d40bc139458709d622328b909faabc8d2e720054cfc545ff"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsActivity.java",
+      "before_sha256": "bd6ebb123cca8c6a0e220eea3c74e780eb358248638984f7851db58ad95a52bc",
+      "sha256": "aff6a8389d5b9c2455ac7c4e287b4ae828fa9a9b7fe34507ea9f247898e2b61e"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginIcons.java",
+      "before_sha256": "07840f97a3335e080d615602e4ad7ea4834f19dba82b09eb39123dbf8d09dc53",
+      "sha256": "97928e5f5746f2ec3f5f94ef49a593c4b2e900817cb67ba2b644fd3cfd0794d0"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/SettingsHelper.java",
+      "before_sha256": "82d40e4fdc92d51eb5102fafea25a47e4f8d70be112999d481c57edae60056b7",
+      "sha256": "94e793e7460e29a7f4bd9646a7f1b6e5fdaab46468884c9ae856fdf7ee1181dd"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsTabMenu.java": "1d852bf2d83a802565ffd9f9395ca130aebdf3b29277a344646eecf6039e6b05",
+    "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsTabSettingsActivity.java": "076fa206288c1e7eaa2104887331925340bc7369057414e52af2394b68e8aa3d",
+    "TMessagesProj/src/main/res/values/regram_plugins_tab.xml": "9876d2e1432f5f8f1ae7f0009db4bad1562b62cf2f41d36d0aacbbbae0f25623",
+    "TMessagesProj/src/main/res/values-ru/regram_plugins_tab.xml": "e837f1d4e8563b3c0c2da568a5d67bcca71cf195744bfc78023ea6a0027043b5"
+  }
+}

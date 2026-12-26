@@ -8,6 +8,12 @@ public class SettingsSearchResult {
     public String path2;
     public int iconResId;
     public int guid;
+    public String settingLink;
+
+    public SettingsSearchResult withLink(String link) {
+        settingLink = link;
+        return this;
+    }
 
     public SettingsSearchResult(int guid, String searchTitle,String path1, String path2, int iconResId, Runnable open) {
         this.guid = guid;

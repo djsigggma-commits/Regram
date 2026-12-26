@@ -77,12 +77,14 @@
     <string name="OEBottomNavigationBarMode">شريط التنقل السفلي</string>
     <string name="OEBottomNavigationModeShow">إظهار</string>
     <string name="OEBottomNavigationModeHide">إخفاء</string>
+    <string name="OETransitionAnimation">حركة الانتقال</string>
+    <string name="OETransitionAnimationInfo">يستخدم AOSP حركة انتقال النوافذ الافتراضية في أندرويد، بينما يستخدم Spring حركة نابضية أكثر سلاسة.</string>
     <string name="OEBackAnimation">حركة الرجوع</string>
     <string name="OEBackAnimationClassic">كلاسيكية</string>
     <string name="OEBackAnimationSpring">نابضية</string>
     <string name="OEBackAnimationPredictive">الرجوع التنبّئي</string>
     <string name="OEBackAnimationSlide">انزلاق</string>
-    <string name="OEBackAnimationInfo">تُفعّل حركات أكثر سلاسة عند التنقل بين الشاشات وفتح القائمة الجانبية.</string>
+    <string name="OEBackAnimationInfo">اختر كيفية تحرك الشاشة عند السحب للرجوع.</string>
     <string name="OEPredictiveBackIntensity">شدة الإيماءة</string>
     <string name="OEPredictiveBackOff">إيقاف</string>
     <string name="OEPredictiveBackMax">أقصى</string>

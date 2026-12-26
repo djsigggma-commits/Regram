@@ -4,14 +4,16 @@
     <string name="OpenExtera" translatable="false">re:gram</string>
     <string name="OpenExteraInfo">Features ported from exteraGram</string>
 
-    <string name="OpenExteraChats">Chats</string>
+    <string name="OpenExteraChats">Chats and Media</string>
     <string name="AddCommaAfterMention">Add Comma after Mention</string>
 
 
     <string name="OpenExteraCategories">Categories</string>
     <string name="OpenExteraGeneral">General</string>
     <string name="OpenExteraAppearance">Appearance</string>
-    <string name="OpenExteraOther">Other</string>
+    <string name="OpenExteraPrivacy">Privacy and AyuMoments</string>
+    <string name="OpenExteraAiAndTranslate">AI and Translation</string>
+    <string name="OpenExteraOther">Data and Diagnostics</string>
 
     <string name="OpenExteraLinks">Links</string>
     <string name="OpenExteraSource">Source Code</string>
@@ -76,7 +78,9 @@
     <string name="ProxyDisableOnWiFi" translatable="false">Wi-Fi</string>
     <string name="MainTabsHideCallsSettings">Hide Calls tab</string>
     <string name="MainTabsHideProfile">Hide Profile tab</string>
+    <string name="MainTabsHidePlugins">Hide Plugins tab</string>
     <string name="OEBotWebViewUpdate">Update WebView</string>
+    <string name="OEBotWebViewInitFailed">WebView failed to start. Try restarting the app.\n\n%1$s\n%2$s</string>
     <string name="OEProfilerStart">Start jank profiler</string>
     <string name="OEProfilerStop">Stop profiler and share report</string>
     <string name="OEProfilerStarted">Profiler is running. Use the app as usual, then stop it here.</string>
@@ -93,4 +97,5 @@
     <string name="OEProfileJoinedChannel">You subscribed to **%1$s** on %2$s</string>
     <string name="OEProfileChatCreated">**%1$s** was created on %2$s</string>
     <string name="OEProfileJoinDateUnknown">Join date is unavailable</string>
+    <string name="EditAndForward">Edit and Forward</string>
 </resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="RegramLooks">Профили оформления</string>
+    <string name="RegramLookShare">Поделиться текущим оформлением</string>
+    <string name="RegramLookImport">Вставить код оформления</string>
+    <string name="RegramLookUndo">Вернуть предыдущее оформление</string>
+    <string name="RegramLookHelp">Профиль включает быструю настройку темы, MonoColor UI, AllLeft и MentionAvatars. Код содержит только эти настройки, без названия профиля, файла темы и данных аккаунта.</string>
+    <string name="RegramLookSlots">Нажмите на пустое место, чтобы сохранить текущее оформление. Нажмите на профиль для предпросмотра или удерживайте, чтобы поделиться, заменить или удалить его.</string>
+    <string name="RegramLookMatch">Текущее оформление</string>
+    <string name="RegramLookPreview">Предпросмотр</string>
+    <string name="RegramLookReplace">Заменить текущим оформлением</string>
+    <string name="RegramLookInvalid">Вставьте полный код с началом regram-style:1:</string>
+    <string name="RegramLookChanges">Настроек изменится</string>
+    <string name="RegramLookApplied">Оформление применено</string>
+</resources>

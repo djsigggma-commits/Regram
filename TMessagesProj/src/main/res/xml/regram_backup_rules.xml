@@ -2,4 +2,7 @@
 <full-backup-content>
     <!-- Local command capability and AI credentials must not migrate or enter cloud backups. -->
     <exclude domain="sharedpref" path="regram_termux.xml" />
+    <exclude domain="sharedpref" path="regram_local_notes.xml" />
+    <exclude domain="sharedpref" path="regram_settings_history.xml" />
+    <exclude domain="sharedpref" path="regram_chat_tools.xml" />
 </full-backup-content>

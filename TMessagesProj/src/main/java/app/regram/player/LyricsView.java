@@ -228,7 +228,7 @@ public class LyricsView extends FrameLayout {
             text = LocaleController.getString(R.string.OEPlayerLyricsSearching);
         } else if (newState == STATE_OFFER) {
             title = LocaleController.getString(R.string.OEPlayerNoLyricsTitle);
-            text = LocaleController.getString(R.string.OEPlayerNoLyricsText);
+            text = LocaleController.getString(R.string.OEPlayerLyricsSourcesConsent);
             action = LocaleController.getString(R.string.OEPlayerFindLyrics);
         } else if (newState == STATE_NOT_FOUND) {
             title = LocaleController.getString(R.string.OEPlayerLyricsNotFound);
@@ -270,6 +270,12 @@ public class LyricsView extends FrameLayout {
         positionAt = SystemClock.elapsedRealtime();
         int index = lyrics.indexAt(ms);
         if (index == active) {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View child = list.getChildAt(i);
+                if (child instanceof LineView && list.getChildAdapterPosition(child) == active) {
+                    child.invalidate();
+                }
+            }
             return;
         }
         int old = active;

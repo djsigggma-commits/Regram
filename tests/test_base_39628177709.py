@@ -62,7 +62,8 @@ def test_player_conflicts_keep_both_pause_and_local_performance_guards():
     assert 'if (!frozen && (amplitude > 0f || targetAmp != amplitude)' in wave
     assert '&& isShown() && getWindowVisibility() == VISIBLE)' in wave
     colors = java('app/regram/player/PlayerColors.java').split('public static int noCoverSeed', 1)[1]
-    assert colors.index('PlayerColorOverride.currentColor()') < colors.index('theme.isMonet()')
+    assert 'PlayerColorOverride' not in colors
+    assert 'theme.isMonet()' in colors
     assert 'Integer monet = MonetHelper.getColorOrNull' in colors
     chat = java('org/telegram/ui/Cells/ChatMessageCell.java')
     assert 'bubbleAyuDeleted() && currentMessageObject.isOutOwnerForLayout()' in chat

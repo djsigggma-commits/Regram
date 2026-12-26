@@ -1,0 +1,51 @@
+{
+  "feature": "templates",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/BubbleEditorActivity.java",
+      "before_sha256": "8b777dfb40a6eaf82ed61c10200237f43857355a0d3e1c3bbb364310f5101f0f",
+      "sha256": "4a2040a608254394064e10fc229e8914e0389d11f42dc1d22d45c08473f699da"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/ShortcutsActivity.java",
+      "before_sha256": "43391cbd6ed8e5aafa4c61787941ae8be57e87a1209a0cb7a366821085a56541",
+      "sha256": "bd5b197b25646290320095f1c9536cd0e2f84466478774e641228e61d4875f21"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java",
+      "before_sha256": "658899bb36a678b4244512f6ec81c924973f4e45569d9d309bbb4a906fc598fc",
+      "sha256": "fcd5614ee10c9ab870f9b5d9953a34ea4727197affb776beb9a771019f7a73a8"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java",
+      "before_sha256": "ee399ab3d74d15d14b323f2b8cff36664aa6a270e9dd6bb8ecb72d3985141b03",
+      "sha256": "a456db0635dfdc09c4e1046805ee567940b461983f4b7eb8b48c356fdc5c7998"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java",
+      "before_sha256": "c8e36e0b23deb489295aa23aea6e9a51e6832d595d0d63b64a780a7fb937485c",
+      "sha256": "f9ced980f024544c788434473a0013daf7b6852673c278e0b69f0d763f943104"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java",
+      "before_sha256": "7187e66a9f11e3295d0f6a76ffddbad74d71dd1152979e2cfb907f516f437ff9",
+      "sha256": "33cf4ccaef5d2e69cb2152cde3341840f6e60c1e77d7a41cf66582518b5a7924"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_backup_rules.xml",
+      "before_sha256": "1c9029faf5d41d6b559974b3a28dfc9f0a08ce79227bd69e155800249674a729",
+      "sha256": "cbe1b2adf3fd355c6202a27daaca8f0a895543f542508aa747654548ef3e82ad"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_data_extraction_rules.xml",
+      "before_sha256": "dd01d4e220e15481966d2afac908f1e0e8c8e5e9bd7890daf21abcaa3cc1b2f2",
+      "sha256": "5baefc7ed873b587b2440beee8d5cf10422b36e587fbc3df4479a4b96872efd2"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/chats/ChatTools.java": "9571ce5edd923cdfe27f6e9918aad4dc5e5fe85ed591a64f63a7105cb129fe9f",
+    "TMessagesProj/src/main/java/app/regram/chats/ReplyTemplatesActivity.java": "8b342e41eb273f8a8c0fe0c4165ff33567fda5b665fa99263473b18352ef7d9a",
+    "TMessagesProj/src/main/res/values/regram_templates.xml": "7e58aa7749e4042d2ca03ee982b81fb68ca6c0b76b85bce87219b66013ff58ae",
+    "TMessagesProj/src/main/res/values-ru/regram_templates.xml": "2800f6e9da31ba489ef8f308d0778209139acda8ab491d0f9bfda36b97fababe"
+  }
+}

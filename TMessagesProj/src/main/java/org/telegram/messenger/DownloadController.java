@@ -1285,7 +1285,9 @@ public class DownloadController extends BaseController implements NotificationCe
                 messageObjects = new ArrayList<>();
                 loadingFileMessagesObservers.put(fileName, messageObjects);
             }
-            messageObjects.add(messageObject);
+            if (!messageObjects.contains(messageObject)) {
+                messageObjects.add(messageObject);
+            }
         }
 
         observersByTag.put(observer.getObserverTag(), fileName);
@@ -1310,6 +1312,9 @@ public class DownloadController extends BaseController implements NotificationCe
                 if (arrayList.isEmpty()) {
                     loadingFileObservers.remove(fileName);
                 }
+            }
+            if (!loadingFileObservers.containsKey(fileName) && !getFileLoader().isLoadingFile(fileName)) {
+                loadingFileMessagesObservers.remove(fileName);
             }
             observersByTag.remove(observer.getObserverTag());
         }
@@ -1346,6 +1351,9 @@ public class DownloadController extends BaseController implements NotificationCe
                 if (canceled != 1) {
                     loadingFileObservers.remove(fileName);
                 }
+            }
+            if (canceled != 1 || !loadingFileObservers.containsKey(fileName)) {
+                loadingFileMessagesObservers.remove(fileName);
             }
             listenerInProgress = false;
             processLaterArrays();
@@ -1505,11 +1513,13 @@ public class DownloadController extends BaseController implements NotificationCe
             if (!contains) {
                 downloadingFiles.add(0, parentObject);
                 getMessagesStorage().getStorageQueue().postRunnable(() -> {
+                    NativeByteBuffer data = null;
+                    SQLitePreparedStatement state = null;
                     try {
-                        NativeByteBuffer data = new NativeByteBuffer(parentObject.messageOwner.getObjectSize());
+                        data = new NativeByteBuffer(parentObject.messageOwner.getObjectSize());
                         parentObject.messageOwner.serializeToStream(data);
 
-                        SQLitePreparedStatement state = getMessagesStorage().getDatabase().executeFast("REPLACE INTO downloading_documents VALUES(?, ?, ?, ?, ?)");
+                        state = getMessagesStorage().getDatabase().executeFast("REPLACE INTO downloading_documents VALUES(?, ?, ?, ?, ?)");
                         state.bindByteBuffer(1, data);
                         state.bindInteger(2, parentObject.getDocument().dc_id);
                         state.bindLong(3, parentObject.getDocument().id);
@@ -1517,10 +1527,15 @@ public class DownloadController extends BaseController implements NotificationCe
                         state.bindLong(5, System.currentTimeMillis());
 
                         state.step();
-                        state.dispose();
-                        data.reuse();
                     } catch (Exception e) {
                         FileLog.e(e);
+                    } finally {
+                        if (state != null) {
+                            state.dispose();
+                        }
+                        if (data != null) {
+                            data.reuse();
+                        }
                     }
                 });
             }
@@ -1646,30 +1661,37 @@ public class DownloadController extends BaseController implements NotificationCe
             ArrayList<MessageObject> downloadingMessages = new ArrayList<>();
             ArrayList<MessageObject> recentlyDownloadedMessages = new ArrayList<>();
             ArrayList<MessageObject> newMessages = new ArrayList<>();
+            SQLiteCursor cursor2 = null;
             try {
                 getMessagesStorage().getDatabase().executeFast("DELETE FROM downloading_documents WHERE state = 1 AND rowid NOT IN (SELECT rowid FROM downloading_documents WHERE state = 1 ORDER BY date DESC LIMIT 100)").stepThis().dispose();
-                SQLiteCursor cursor2 = getMessagesStorage().getDatabase().queryFinalized("SELECT data, state FROM downloading_documents ORDER BY date DESC");
+                cursor2 = getMessagesStorage().getDatabase().queryFinalized("SELECT data, state FROM downloading_documents ORDER BY date DESC");
                 while (cursor2.next()) {
                     NativeByteBuffer data = cursor2.byteBufferValue(0);
                     int state = cursor2.intValue(1);
                     if (data != null) {
-                        TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                        if (message != null) {
-                            message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
-                            MessageObject messageObject = new MessageObject(currentAccount, message, false, false);
-                            newMessages.add(messageObject);
-                            if (state == 0) {
-                                downloadingMessages.add(messageObject);
-                            } else {
-                                recentlyDownloadedMessages.add(messageObject);
+                        try {
+                            TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.readAttachPath(data, UserConfig.getInstance(currentAccount).clientUserId);
+                                MessageObject messageObject = new MessageObject(currentAccount, message, false, false);
+                                newMessages.add(messageObject);
+                                if (state == 0) {
+                                    downloadingMessages.add(messageObject);
+                                } else {
+                                    recentlyDownloadedMessages.add(messageObject);
+                                }
                             }
+                        } finally {
+                            data.reuse();
                         }
-                        data.reuse();
                     }
                 }
-                cursor2.dispose();
             } catch (Exception e) {
                 FileLog.e(e);
+            } finally {
+                if (cursor2 != null) {
+                    cursor2.dispose();
+                }
             }
 
             getFileLoader().checkMediaExistance(downloadingMessages);
@@ -1714,6 +1736,38 @@ public class DownloadController extends BaseController implements NotificationCe
                 FileLog.e(e);
             }
         });
+    }
+
+    public void clearDownloadingFiles() {
+        if (downloadingFiles.isEmpty()) {
+            return;
+        }
+        ArrayList<MessageObject> toClear = new ArrayList<>(downloadingFiles);
+        ArrayList<TLRPC.Document> docsToClean = new ArrayList<>(toClear.size());
+        downloadingFiles.clear();
+        for (int i = 0; i < toClear.size(); i++) {
+            MessageObject msg = toClear.get(i);
+            if (msg == null) {
+                continue;
+            }
+            msg.putInDownloadsStore = false;
+            TLRPC.Document doc = msg.getDocument();
+            if (doc != null) {
+                getFileLoader().cancelLoadFile(doc);
+                docsToClean.add(doc);
+            }
+        }
+        getNotificationCenter().postNotificationName(NotificationCenter.onDownloadingFilesChanged);
+        getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            try {
+                getMessagesStorage().getDatabase().executeFast("DELETE FROM downloading_documents WHERE state = 0").stepThis().dispose();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+        if (!docsToClean.isEmpty()) {
+            getFileLoader().deleteIncompleteDocumentTempFiles(docsToClean);
+        }
     }
 
     public void deleteRecentFiles(ArrayList<MessageObject> messageObjects) {

@@ -1,0 +1,16 @@
+{
+  "feature": "looks-input",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/appearance/AppearanceProfile.java",
+      "before_sha256": "ae59bb20ca0e42dcd29188cc7cb38f66a60404405c18e6659640217bdaf55f9d",
+      "sha256": "830e09a0c435974f8ed29c7f39050b458e224d24ca9fa145abcd2e6deb6949d8"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/AppearanceProfilesActivity.java",
+      "before_sha256": "2b6190dcf63358ad28676cc09a9be44a7eb5dfdc4bae3121f9c6cbe001d0fc7c",
+      "sha256": "55b801060b20c47c4dabdb859d8bd7054716164e134bef81d919eb7b5f7f00c8"
+    }
+  ],
+  "added": {}
+}

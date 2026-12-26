@@ -148,7 +148,11 @@ def test_native_wiring_and_translations():
     assert values[0] == values[1]
     for filename in ("regram_backup_rules.xml", "regram_data_extraction_rules.xml"):
         tree = ET.parse(ROOT / f"TMessagesProj/src/main/res/xml/{filename}")
-        assert all(x.attrib["path"] == "regram_termux.xml" for x in tree.iter("exclude"))
+        groups = [tree.getroot()] if filename == 'regram_backup_rules.xml' else list(tree.getroot())
+        assert len(groups) == (1 if filename == 'regram_backup_rules.xml' else 2)
+        for group in groups:
+            assert {x.attrib['path'] for x in group.findall("exclude[@domain='sharedpref']")} == {
+                'regram_termux.xml', 'regram_local_notes.xml', 'regram_settings_history.xml', 'regram_chat_tools.xml'}
 
 
 STUBS = {

@@ -24,6 +24,7 @@ import android.opengl.EGLContext;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.LongSparseArray;
@@ -87,6 +88,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.FilePathDatabase;
 import org.telegram.messenger.FourierTransform;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -119,6 +121,16 @@ import xyz.nextalone.nagram.NaConfig;
 @SuppressLint("NewApi")
 @OptIn(markerClass = UnstableApi.class)
 public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsListener, NotificationCenter.NotificationCenterDelegate {
+
+    /**
+     * Since media3 1.11 the playback loop is scheduled dynamically and, for audio, runs only when
+     * the AudioTrack needs data, so getCurrentPosition() advances in coarse steps.
+     * Progress bars poll the position every frame, so they need the loop on a fixed interval.
+     */
+    public static ExoPlayer.Builder withSteadyPositionUpdates(ExoPlayer.Builder builder) {
+        return builder.experimentalSetDynamicSchedulingEnabled(false);
+    }
+
 
     private static int lastPlayerId = 0;
     public final int playerId = lastPlayerId++;
@@ -226,12 +238,20 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     private boolean mixedPlayWhenReady;
 
     private VideoPlayerDelegate delegate;
-    private AudioVisualizerDelegate audioVisualizerDelegate;
+    private volatile AudioVisualizerDelegate audioVisualizerDelegate;
+    private boolean processMusic;
+
+    /** Opt in only on the music player, before preparePlayer creates the renderer. */
+    public void enableMusicProcessing() {
+        app.regram.player.MusicSound.initialize();
+        processMusic = true;
+    }
     private int lastReportedPlaybackState;
     private boolean lastReportedPlayWhenReady;
 
     private ArrayList<Quality> videoQualities;
     private Quality videoQualityToSelect;
+    private VideoUri currentQualityUri;
     private ArrayList<VideoUri> manifestUris;
     private Uri videoUri, audioUri;
     private String videoType, audioType;
@@ -321,6 +341,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             ExoPlayer.Builder builder = new ExoPlayer.Builder(ApplicationLoader.applicationContext).setRenderersFactory(factory)
                     .setTrackSelector(trackSelector)
                     .setLoadControl(loadControl);
+            withSteadyPositionUpdates(builder);
             if (looper != null) {
                 builder.setLooper(looper);
             }
@@ -345,10 +366,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         }
         if (mixedAudio) {
             if (audioPlayer == null) {
-                audioPlayer = new ExoPlayer.Builder(ApplicationLoader.applicationContext)
+                audioPlayer = withSteadyPositionUpdates(new ExoPlayer.Builder(ApplicationLoader.applicationContext)
                         .setRenderersFactory(new DefaultRenderersFactory(ApplicationLoader.applicationContext).setExtensionRendererMode(getPlayerExtensionRendererMode()))
                         .setTrackSelector(trackSelector)
-                        .setLoadControl(loadControl).build();
+                        .setLoadControl(loadControl)).build();
                 audioPlayer.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -371,6 +392,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public void preparePlayerLoop(Uri videoUri, String videoType, Uri audioUri, String audioType) {
         this.videoQualities = null;
         this.videoQualityToSelect = null;
+        this.currentQualityUri = null;
         this.videoUri = videoUri;
         this.audioUri = audioUri;
         this.videoType = videoType;
@@ -411,6 +433,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     }
 
     private MediaSource mediaSourceFromUri(VideoUri videoUri, String type) {
+        currentQualityUri = videoUri;
         return mediaSourceFromUri(videoUri.uri, videoUri.fileVideoOffset, type);
     }
 
@@ -465,6 +488,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public void preparePlayer(Uri uri, String type, int priority, long videoByteOffset) {
         this.videoQualities = null;
         this.videoQualityToSelect = null;
+        this.currentQualityUri = null;
         this.videoUri = uri;
         this.videoType = type;
         this.audioUri = null;
@@ -488,6 +512,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public void preparePlayer(ArrayList<Quality> qualities, Quality select) {
         this.videoQualities = qualities;
         this.videoQualityToSelect = select;
+        this.currentQualityUri = null;
         this.videoUri = null;
         this.videoType = "hls";
         this.audioUri = null;
@@ -708,6 +733,9 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     public TLRPC.Document getCurrentDocument() {
         if (player == null) return null;
+        if (!currentStreamIsHls && currentQualityUri != null && currentQualityUri.document != null) {
+            return currentQualityUri.document;
+        }
         final Format format = player.getVideoFormat();
         if (format == null || format.documentId == 0)
             return null;
@@ -867,6 +895,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 trackSelector.setParameters(trackSelector.getParameters().buildUpon().clearOverrides().build());
                 if (!currentStreamIsHls) {
                     currentStreamIsHls = true;
+                    currentQualityUri = null;
                     player.setMediaSource(mediaSourceFromUri(hlsManifest, 0, "hls"), false);
                     reset = true;
                 }
@@ -894,6 +923,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             } else {
                 if (!currentStreamIsHls) {
                     currentStreamIsHls = true;
+                    currentQualityUri = null;
                     player.setMediaSource(mediaSourceFromUri(hlsManifest, 0, "hls"), false);
                     reset = true;
                 }
@@ -941,7 +971,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (original != null) {
             documents.add(original);
         }
-        if (!MessagesController.getInstance(currentAccount).videoIgnoreAltDocuments && alt_documents != null) {
+        if (!MessagesController.getInstance(currentAccount).config.videoIgnoreAltDocuments.get() && alt_documents != null) {
             documents.addAll(alt_documents);
         }
 
@@ -972,7 +1002,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 ) {
                     continue;
                 }
-                VideoUri q = VideoUri.of(currentAccount, document, manifests.get(document.id), reference, useFileDatabaseQueue);
+                VideoUri q = VideoUri.of(currentAccount, document, manifests.get(document.id), reference, useFileDatabaseQueue, false);
                 if (q.width <= 0 || q.height <= 0) {
                     continue;
                 }
@@ -1007,6 +1037,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             qualities.addAll(result);
         else
             qualities.addAll(filtered);
+
+        for (int i = 0; i < qualities.size(); ++i) {
+            qualities.get(i).updateCached(useFileDatabaseQueue);
+        }
 
         return Quality.group(qualities);
     }
@@ -1354,22 +1388,22 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         public void updateCached(boolean useFileDatabaseQueue) {
             if (!isCached() && document != null) {
                 File file = FileLoader.getInstance(currentAccount).getPathToAttach(document, null, false, useFileDatabaseQueue);
-                if (file != null && file.exists()) {
+                if (FilePathDatabase.fileExists(file)) {
                     this.uri = Uri.fromFile(file);
                 } else {
                     file = FileLoader.getInstance(currentAccount).getPathToAttach(document, null, true, useFileDatabaseQueue);
-                    if (file != null && file.exists()) {
+                    if (FilePathDatabase.fileExists(file)) {
                         this.uri = Uri.fromFile(file);
                     }
                 }
             }
             if (!isManifestCached() && manifestDocument != null) {
                 File file = FileLoader.getInstance(currentAccount).getPathToAttach(manifestDocument, null, false, useFileDatabaseQueue);
-                if (file != null && file.exists()) {
+                if (FilePathDatabase.fileExists(file)) {
                     this.m3u8uri = Uri.fromFile(file);
                 } else {
                     file = FileLoader.getInstance(currentAccount).getPathToAttach(manifestDocument, null, true, useFileDatabaseQueue);
-                    if (file != null && file.exists()) {
+                    if (FilePathDatabase.fileExists(file)) {
                         this.m3u8uri = Uri.fromFile(file);
                     }
                 }
@@ -1399,6 +1433,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         }
 
         public static VideoUri of(int currentAccount, TLRPC.Document document, TLRPC.Document manifest, int reference, boolean useFileDatabaseQueue) throws UnsupportedEncodingException {
+            return of(currentAccount, document, manifest, reference, useFileDatabaseQueue, true);
+        }
+
+        public static VideoUri of(int currentAccount, TLRPC.Document document, TLRPC.Document manifest, int reference, boolean useFileDatabaseQueue, boolean checkCached) throws UnsupportedEncodingException {
             final VideoUri videoUri = new VideoUri();
             TLRPC.TL_documentAttributeVideo attributeVideo = null;
             for (int i = 0; i < document.attributes.size(); ++i) {
@@ -1418,15 +1456,6 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 videoUri.manifestDocument = manifest;
                 videoUri.manifestDocId = manifest.id;
                 videoUri.m3u8uri = getUri(currentAccount, manifest, reference);
-                File file = FileLoader.getInstance(currentAccount).getPathToAttach(manifest, null, false, useFileDatabaseQueue);
-                if (file != null && file.exists()) {
-                    videoUri.m3u8uri = Uri.fromFile(file);
-                } else {
-                    file = FileLoader.getInstance(currentAccount).getPathToAttach(manifest, null, true, useFileDatabaseQueue);
-                    if (file != null && file.exists()) {
-                        videoUri.m3u8uri = Uri.fromFile(file);
-                    }
-                }
             }
 
             videoUri.codec = codec;
@@ -1439,14 +1468,8 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 videoUri.bitrate = videoUri.size / videoUri.duration;
             }
 
-            File file = FileLoader.getInstance(currentAccount).getPathToAttach(document, null, false, useFileDatabaseQueue);
-            if (file != null && file.exists()) {
-                videoUri.uri = Uri.fromFile(file);
-            } else {
-                file = FileLoader.getInstance(currentAccount).getPathToAttach(document, null, true, useFileDatabaseQueue);
-                if (file != null && file.exists()) {
-                    videoUri.uri = Uri.fromFile(file);
-                }
+            if (checkCached) {
+                videoUri.updateCached(useFileDatabaseQueue);
             }
 
             return videoUri;
@@ -1487,6 +1510,11 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (audioPlayer != null) {
             audioPlayer.release();
             audioPlayer = null;
+        }
+        audioUpdateHandler.removeCallbacksAndMessages(null);
+        final AudioVisualizerDelegate visualizerDelegate = audioVisualizerDelegate;
+        if (visualizerDelegate != null) {
+            audioUpdateHandler.post(() -> visualizerDelegate.onVisualizerUpdate(false, true, null));
         }
         if (shouldPauseOther) {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.playerDidStartPlaying);
@@ -1733,6 +1761,14 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     public void seekTo(long positionMs) {
         seekTo(positionMs, false);
+    }
+
+    /**
+     * The video can be seeked in. Not a fragmented MP4 without an index, for one: the player can only start it over,
+     * a seek to anywhere lands on its beginning.
+     */
+    public boolean isSeekable() {
+        return player != null && player.isCurrentMediaItemSeekable();
     }
 
     public void seekTo(long positionMs, boolean fast) {
@@ -2045,12 +2081,12 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 @NonNull Context context,
                 boolean enableFloatOutput,
                 boolean enableAudioTrackPlaybackParams) {
+            VisualizerBufferSink sink = new VisualizerBufferSink();
+            AudioProcessor processor = processMusic ? new app.regram.player.MusicProcessor(sink) : new TeeAudioProcessor(sink);
             return new DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(new AudioProcessor[]{
-                            new TeeAudioProcessor(new VisualizerBufferSink())
-                    })
+                    .setAudioProcessors(new AudioProcessor[]{processor})
                     .build();
         }
     }
@@ -2059,6 +2095,9 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
         private final int BUFFER_SIZE = 1024;
         private final int MAX_BUFFER_SIZE = BUFFER_SIZE * 8;
+        private final int UPDATE_INTERVAL = 64;
+        private final float[][] partsAmplitudePool = new float[4][7];
+        private int partsAmplitudePoolIndex;
         FourierTransform.FFT fft = new FourierTransform.FFT(BUFFER_SIZE, 48000);
         float[] real = new float[BUFFER_SIZE];
         ByteBuffer byteBuffer;
@@ -2079,36 +2118,49 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
         @Override
         public void handleBuffer(ByteBuffer buffer) {
-            if (audioVisualizerDelegate == null) {
+            final AudioVisualizerDelegate visualizerDelegate = audioVisualizerDelegate;
+            if (visualizerDelegate == null) {
                 return;
             }
             if (buffer == AudioProcessor.EMPTY_BUFFER || !mixedPlayWhenReady) {
                 audioUpdateHandler.postDelayed(() -> {
                     audioUpdateHandler.removeCallbacksAndMessages(null);
-                    audioVisualizerDelegate.onVisualizerUpdate(false, true, null);
+                    visualizerDelegate.onVisualizerUpdate(false, true, null);
                 }, 80);
                 return;
             }
 
-            if (!audioVisualizerDelegate.needUpdate()) {
+            if (!visualizerDelegate.needUpdate()) {
+                return;
+            }
+
+            if (position == 0 && SystemClock.elapsedRealtime() - lastUpdateTime < UPDATE_INTERVAL) {
                 return;
             }
 
             int len = buffer.limit();
             if (len > MAX_BUFFER_SIZE) {
-                audioUpdateHandler.removeCallbacksAndMessages(null);
-                audioVisualizerDelegate.onVisualizerUpdate(false, true, null);
+                byteBuffer.rewind();
+                position = 0;
+                audioUpdateHandler.post(() -> {
+                    audioUpdateHandler.removeCallbacksAndMessages(null);
+                    visualizerDelegate.onVisualizerUpdate(false, true, null);
+                });
                 return;
 //                len = MAX_BUFFER_SIZE;
 //                byte[] bytes = new byte[BUFFER_SIZE];
 //                buffer.get(bytes);
 //                byteBuffer.put(bytes, 0, BUFFER_SIZE);
             } else {
+                if (position + len > MAX_BUFFER_SIZE) {
+                    byteBuffer.rewind();
+                    position = 0;
+                }
                 byteBuffer.put(buffer);
             }
             position += len;
 
-            if (position >= BUFFER_SIZE) {
+            if (position >= BUFFER_SIZE * 2) {
                 len = BUFFER_SIZE;
                 byteBuffer.position(0);
                 for (int i = 0; i < len; i++) {
@@ -2132,7 +2184,8 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 }
                 float amplitude = (float) (Math.sqrt(sum / len));
 
-                float[] partsAmplitude = new float[7];
+                final float[] partsAmplitude = partsAmplitudePool[partsAmplitudePoolIndex];
+                partsAmplitudePoolIndex = (partsAmplitudePoolIndex + 1) % partsAmplitudePool.length;
                 partsAmplitude[6] = amplitude;
                 if (amplitude < 0.4f) {
                     for (int k = 0; k < 7; k++) {
@@ -2155,14 +2208,9 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                     }
                 }
 
-                int updateInterval = 64;
+                lastUpdateTime = SystemClock.elapsedRealtime();
 
-                if (System.currentTimeMillis() - lastUpdateTime < updateInterval) {
-                    return;
-                }
-                lastUpdateTime = System.currentTimeMillis();
-
-                audioUpdateHandler.postDelayed(() -> audioVisualizerDelegate.onVisualizerUpdate(true, true, partsAmplitude), 130);
+                audioUpdateHandler.postDelayed(() -> visualizerDelegate.onVisualizerUpdate(true, true, partsAmplitude), 130);
             }
         }
     }

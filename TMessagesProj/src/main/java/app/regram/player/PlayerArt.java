@@ -76,7 +76,7 @@ public final class PlayerArt {
     }
 
     static boolean needsArtwork(MessageObject messageObject) {
-        if (messageObject == null || messageObject.isVoice() || messageObject.isRoundVideo()) {
+        if (messageObject == null || app.regram.music.MusicOnline.isExternal(messageObject) || messageObject.isVoice() || messageObject.isRoundVideo()) {
             return false;
         }
         Bitmap cover = fileCover(messageObject);
@@ -88,6 +88,8 @@ public final class PlayerArt {
     }
 
     public static ImageLocation thumbLocation(MessageObject messageObject) {
+        app.regram.music.MusicOnline.Item online = app.regram.music.MusicOnline.item(messageObject);
+        if (online != null && !online.cover.isEmpty()) return ImageLocation.getForPath(online.cover);
         TLRPC.PhotoSize thumb = documentThumb(messageObject, SMALL_THUMB_SIZE);
         if (thumb != null) {
             return ImageLocation.getForDocument(thumb, messageObject.getDocument());
@@ -100,6 +102,8 @@ public final class PlayerArt {
     }
 
     public static ImageLocation fullLocation(MessageObject messageObject) {
+        app.regram.music.MusicOnline.Item online = app.regram.music.MusicOnline.item(messageObject);
+        if (online != null && !online.cover.isEmpty()) return ImageLocation.getForPath(online.cover);
         TLRPC.PhotoSize thumb = documentThumb(messageObject, FULL_THUMB_SIZE);
         if (thumb != null) {
             return ImageLocation.getForDocument(thumb, messageObject.getDocument());

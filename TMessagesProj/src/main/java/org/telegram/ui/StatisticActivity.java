@@ -631,7 +631,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
 
         tabsViewWrapper = new FrameLayout(context);
         tabsViewWrapper.setOnClickListener(view -> {});
-        tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(app.regram.appearance.MainTabsUiHelper.getTabsViewWidth(), app.regram.appearance.MainTabsUiHelper.getTabsViewHeightDp(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(app.regram.appearance.MainTabsUiHelper.getTabsViewWidth(), app.regram.appearance.MainTabsUiHelper.getStandardTabsViewHeightDp(), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         tabsViewWrapper.setClipToPadding(false);
         for (int index = 0; index < tabs.length; index++) {
             final GlassTabView view = tabs[index];
@@ -3519,7 +3519,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
     private void checkUi_listPaddings() {
         int pt = ActionBar.getCurrentActionBarHeight();
         updateHeaderOverlayHeight();
-        int pb = showTabs ? AndroidUtilities.dp(app.regram.appearance.MainTabsUiHelper.getTabsViewHeightDp()) : 0;
+        int pb = showTabs ? AndroidUtilities.dp(app.regram.appearance.MainTabsUiHelper.getStandardTabsViewHeightDp()) : 0;
         AndroidUtilities.setViewLayoutMargins(avatarContainer.avatarImageView, 0, mSystemInsets.top + ((ActionBar.getCurrentActionBarHeight() - AndroidUtilities.dp(42.0f)) / 2), AndroidUtilities.dp(6.0f), 0);
         app.regram.appearance.MainTabsUiHelper.applyTabsBottomInset(tabsView, tabsViewWrapper, mSystemInsets.bottom, 0, 0);
         if (recyclerListView != null) {

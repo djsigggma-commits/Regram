@@ -23,6 +23,7 @@ import androidx.core.graphics.ColorUtils;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
@@ -43,8 +44,11 @@ import app.regram.player.PlayerColors;
 import app.regram.plugins.Plugin;
 import app.regram.plugins.PluginCapabilityScan;
 import app.regram.plugins.PluginPermissions;
+import app.regram.plugins.PluginsController;
 import app.regram.plugins.ui.components.PluginAiReview;
 import app.regram.plugins.ui.components.PluginFileViewer;
+import app.regram.plugins.ui.components.RequiredPluginCell;
+import app.regram.plugins.ui.components.RequiredPluginInfo;
 
 /**
  * Лист установки плагина.
@@ -187,6 +191,33 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
             content.addView(chips, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 0, 16, 0, 0));
         }
 
+        if (plugin != null && plugin.requires != null && !plugin.requires.isEmpty()) {
+            TextView requiredSection = new TextView(context);
+            requiredSection.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            requiredSection.setTypeface(AndroidUtilities.bold());
+            requiredSection.setTextColor(colors.primary);
+            requiredSection.setText(getString(R.string.PluginRequired));
+            content.addView(requiredSection, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 28, 4, 0));
+
+            LinearLayout requiredGroup = createCard(context);
+            requiredGroup.setPadding(0, dp(4), 0, dp(4));
+            int index = 0;
+            final int count = plugin.requires.size();
+            for (Map.Entry<String, String[]> entry : plugin.requires.entrySet()) {
+                final String[] meta = entry.getValue();
+                final RequiredPluginInfo info = new RequiredPluginInfo(entry.getKey());
+                info.requiredVersion = meta != null && meta.length > 0 ? meta[0] : null;
+                info.downloadUrl = meta != null && meta.length > 1 ? meta[1] : null;
+                final RequiredPluginCell cell = new RequiredPluginCell(context, resourcesProvider);
+                cell.applyColors(colors.onSurface, colors.onSurfaceVariant, Theme.getColor(Theme.key_text_RedBold),
+                        colors.primary, colors.onPrimary);
+                cell.setNeedDivider(++index < count);
+                refreshInfo(info, cell);
+                requiredGroup.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            }
+            content.addView(requiredGroup, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+        }
+
         TextView section = new TextView(context);
         section.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         section.setTypeface(AndroidUtilities.bold());
@@ -194,26 +225,30 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
         section.setText(getString(R.string.PluginPermissions));
         content.addView(section, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 28, 4, 0));
 
-        TextView note = new TextView(context);
-        note.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        note.setTextColor(colors.onSurfaceVariant);
-        note.setText(getString(plugin == null || TextUtils.isEmpty(plugin.id)
-                ? R.string.PluginsInstallUnknownConfirm
-                : obfuscated
-                    ? R.string.PluginsInstallObfuscatedChoice
-                    : permissions.isEmpty()
-                        ? R.string.PluginsInstallNothingFound
-                        : R.string.PluginsInstallScanned));
-        content.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 4, 4, 0));
+        boolean devMode = PluginsController.getInstance().isDeveloperMode();
+        boolean unknown = plugin == null || TextUtils.isEmpty(plugin.id);
+        if (unknown || !obfuscated) {
+            TextView note = new TextView(context);
+            note.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            note.setTextColor(colors.onSurfaceVariant);
+            note.setText(getString(unknown
+                    ? R.string.PluginsInstallUnknownConfirm
+                    : PluginPermissions.isUnsafeMode()
+                        ? R.string.PluginsUnsafeModeActive
+                        : permissions.isEmpty()
+                            ? R.string.PluginPermissionsNothing
+                            : R.string.PluginsInstallScanned));
+            content.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 4, 4, 4, 0));
+        }
 
         if (obfuscated) {
-            content.addView(createMd3Warning(context, PluginCapabilityScan.obfuscationEvidence(capabilities)),
+            content.addView(createMd3Warning(context, PluginCapabilityScan.obfuscationEvidence(capabilities), devMode),
                     LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
         }
 
         PluginCapabilityScan.DexInfo dex = PluginCapabilityScan.dexInfo(capabilities);
-        if (dex != null) {
-            content.addView(createDexCard(context, dex),
+        if (dex != null && (dex.loaded || devMode)) {
+            content.addView(createDexCard(context, dex, devMode),
                     LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
         }
 
@@ -225,7 +260,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
             for (String permission : permissions) {
                 PluginPermissionCell cell = new PluginPermissionCell(context, PluginPermissionCell.TYPE_SWITCH);
                 cell.set(permission,
-                        PluginPermissionsActivity.shortTitleOf(permission),
+                        PluginPermissionsActivity.titleOf(permission),
                         PluginPermissionsActivity.infoOf(permission),
                         PluginCapabilityScan.evidenceOf(capabilities, permission),
                         false);
@@ -301,6 +336,40 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
         return scroll == null || !scroll.canScrollVertically(-1);
     }
 
+    private void refreshInfo(RequiredPluginInfo info, RequiredPluginCell cell) {
+        final Plugin dep = PluginsController.getInstance().getPlugin(info.id);
+        if (dep == null) {
+            info.state = RequiredPluginInfo.STATE_MISSING;
+            info.name = null;
+            info.currentVersion = null;
+        } else {
+            info.name = dep.getDisplayName();
+            info.currentVersion = dep.version;
+            if (!dep.enabled) {
+                info.state = RequiredPluginInfo.STATE_DISABLED;
+            } else if (info.requiredVersion != null
+                    && !PluginsController.checkVersionConstraint(">=" + info.requiredVersion, dep.version)) {
+                info.state = RequiredPluginInfo.STATE_OUTDATED;
+            } else {
+                info.state = RequiredPluginInfo.STATE_SATISFIED;
+            }
+        }
+        cell.set(info, i -> onRequiredAction(i, cell));
+    }
+
+    private void onRequiredAction(RequiredPluginInfo info, RequiredPluginCell cell) {
+        if (info.state == RequiredPluginInfo.STATE_DISABLED) {
+            cell.setLoading(true);
+            PluginsController.getInstance().setPluginEnabled(info.id, true, err -> {
+                cell.setLoading(false);
+                refreshInfo(info, cell);
+            });
+        } else if ((info.state == RequiredPluginInfo.STATE_MISSING || info.state == RequiredPluginInfo.STATE_OUTDATED)
+                && !TextUtils.isEmpty(info.downloadUrl)) {
+            Browser.openUrl(getContext(), info.downloadUrl);
+        }
+    }
+
     private LinearLayout createCard(Context context) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -330,7 +399,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
         return chip;
     }
 
-    private View createMd3Warning(Context context, List<String> evidence) {
+    private View createMd3Warning(Context context, List<String> evidence, boolean devMode) {
         final int error = Theme.getColor(Theme.key_text_RedBold);
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -350,7 +419,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
         info.setText(getString(R.string.PluginsObfuscatedInfo));
         box.addView(info, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
-        if (evidence != null && !evidence.isEmpty()) {
+        if (devMode && evidence != null && !evidence.isEmpty()) {
             TextView signs = new TextView(context);
             signs.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
             signs.setTextColor(colors.onSurfaceVariant);
@@ -360,7 +429,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
         return box;
     }
 
-    private View createDexCard(Context context, PluginCapabilityScan.DexInfo dex) {
+    private View createDexCard(Context context, PluginCapabilityScan.DexInfo dex, boolean devMode) {
         final int accent = dex.loaded ? Theme.getColor(Theme.key_text_RedBold) : colors.onSurfaceVariant;
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -383,7 +452,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
                 AndroidUtilities.formatFileSize(dex.size)));
         box.addView(info, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
-        if (!dex.classes.isEmpty()) {
+        if (devMode && !dex.classes.isEmpty()) {
             String names = TextUtils.join(", ", dex.classes);
             if (dex.moreClasses > 0) {
                 names += " +" + dex.moreClasses;
@@ -414,7 +483,7 @@ public class PluginInstallBottomSheet extends com.exteragram.messenger.plugins.u
     public static android.view.View createObfuscationWarning(Context context, List<String> evidence) {
         return createWarningBox(context, getString(R.string.PluginsObfuscated),
                 getString(R.string.PluginsObfuscatedInfo),
-                evidence == null || evidence.isEmpty() ? null
+                !PluginsController.getInstance().isDeveloperMode() || evidence == null || evidence.isEmpty() ? null
                         : LocaleController.formatString(R.string.PluginsObfuscatedEvidence,
                                 TextUtils.join(", ", evidence)));
     }

@@ -60,6 +60,48 @@ def test_native_controls_and_translations_are_complete():
     assert 'presentFragment(new NativeVisualSettingsActivity())' in route
 
 
+def test_visual_credits_open_the_author_channel(tmp_path):
+    source = (JAVA / 'app/regram/settings/NativeVisualSettingsActivity.java').read_text()
+    names = ('RegramMonoInfo', 'RegramAllLeftInfo', 'RegramMentionInfo')
+    binding = source.split('case TYPE_INFO_PRIVACY:', 1)[1].split('break;', 1)[0]
+    assert 'info.setText(authorInfo(' in binding
+    assert all('R.string.' + name in binding for name in names)
+    for path in (JAVA.parent / 'res').glob('values*/regram_native_visual.xml'):
+        strings = ET.parse(path).getroot()
+        for name in names:
+            assert strings.find(f"string[@name='{name}']").text.count('@limeplug') == 1
+    # Execute the real binding helper. The standalone @ in MentionAvatars is not a link.
+    channel = re.search(r'private static final String AUTHOR_CHANNEL = .*?;', source)[0]
+    helper = method(source, 'private CharSequence authorInfo(')
+    compile_run(tmp_path, {'Credits.java': '''
+class Credits {
+    static Runnable click;
+    int opened;
+    String getString(int id) { return "Instead of @ by @limeplug."; }
+    Credits getMessagesController() { return this; }
+    void openByUserName(String username, Credits fragment, int type) {
+        assert username.equals("limeplug") && fragment == this && type == 1;
+        opened++;
+    }
+    static class AndroidUtilities {
+        static CharSequence makeClickable(String text, Runnable action) { click=action; return text; }
+        static CharSequence replaceCharSequence(String target, String text, CharSequence span) {
+            assert target.equals("@limeplug") && target.contentEquals(span);
+            return text.replace(target, span);
+        }
+    }
+    CHANNEL
+    HELPER
+    public static void main(String[] args) {
+        Credits screen = new Credits();
+        assert screen.getString(1).contentEquals(screen.authorInfo(1));
+        assert screen.opened == 0;
+        click.run(); assert screen.opened == 1;
+    }
+}
+'''.replace('CHANNEL\n', channel + '\n').replace('HELPER', helper)}, 'Credits')
+
+
 def test_native_policies_have_no_hooks_or_plugin_runtime():
     for name in ('appearance/MonoColor', 'chats/AllLeft', 'settings/NativeVisualSettingsActivity'):
         source = (JAVA / ('app/regram/' + name + '.java')).read_text()

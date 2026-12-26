@@ -213,7 +213,28 @@ public class QrShareActivity extends BaseFragment {
             return;
         }
         final android.graphics.Bitmap bitmap = view.renderShareImage();
-        final Uri uri = bitmap != null ? AndroidUtilities.getBitmapShareUri(bitmap, "qr_tmp.jpg", android.graphics.Bitmap.CompressFormat.JPEG) : null;
+        if (bitmap == null) {
+            startShare(null, link);
+            return;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            Uri uri = null;
+            try {
+                uri = AndroidUtilities.getBitmapShareUri(bitmap, "qr_tmp.jpg", android.graphics.Bitmap.CompressFormat.JPEG);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            } finally {
+                bitmap.recycle();
+            }
+            final Uri result = uri;
+            AndroidUtilities.runOnUIThread(() -> startShare(result, link));
+        });
+    }
+
+    private void startShare(@Nullable Uri uri, @Nullable String link) {
+        if (getParentActivity() == null) {
+            return;
+        }
         final Intent intent = new Intent(Intent.ACTION_SEND);
         if (uri != null) {
             intent.setType("image/*");
@@ -330,6 +351,13 @@ public class QrShareActivity extends BaseFragment {
             public void onClosed(QrScanOverlay overlay) {
                 removeScanner(overlay);
             }
+
+            @Override
+            public void onCoverChanged(boolean covered) {
+                if (view != null) {
+                    view.setCovered(covered);
+                }
+            }
         });
         scanOverlay.setButtonLabel(getString(R.string.QrScanQr)); // the "Scan QR" pill
         final QrScanOverlay overlay = scanOverlay;
@@ -356,6 +384,7 @@ public class QrShareActivity extends BaseFragment {
         }
         if (view != null) {
             view.setScanHidden(false);
+            view.setCovered(false);
         }
     }
 
@@ -941,6 +970,7 @@ public class QrShareActivity extends BaseFragment {
      */
     private void stripUnder(android.graphics.Canvas cv, View strip, float l, float t, float r, float b) {
         if (emojiGrid == null || view == null) return;
+        if (app.regram.appearance.AppearanceConfig.md3QrScanner()) return;
         stripCut.set(l + stripRimOut, t + stripInsetTop, r - stripRimOut, b - stripInsetBottom);
         cv.save();
         stripClip.rewind();
@@ -998,6 +1028,7 @@ public class QrShareActivity extends BaseFragment {
         strip.underDraw = (cv, l, t, r, b2) -> stripUnder(cv, strip, l, t, r, b2);
         // the picks island's rim (Dark out, Big group), so both islands read as one family
         strip.overDraw = (cv, l, t, r, b2) -> {
+            if (app.regram.appearance.AppearanceConfig.md3QrScanner()) return;
             stripRect.set(l + stripRimOut, t + stripInsetTop, r - stripRimOut, b2 - stripInsetBottom);
             stripRim.draw(cv, stripRect, stripRect.height() / 2f, RimTune.BIG, 1f);
         };
@@ -1074,6 +1105,9 @@ public class QrShareActivity extends BaseFragment {
             scanOverlay.destroy();
             removeScanner(scanOverlay);
         }
+        if (view != null) {
+            view.onPause();
+        }
         restoreBars();
     }
 
@@ -1104,6 +1138,9 @@ public class QrShareActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (view != null) {
+            view.onResume();
+        }
         applyWhiteBars();
         if (getParentActivity() != null)
             org.telegram.messenger.AndroidUtilities.setLightNavigationBar(getParentActivity(), false);

@@ -54,6 +54,11 @@ public final class MainTabsUiHelper {
     }
 
     public static int getTabsViewHeightDp() {
+        return FloatingToolbarStyle.isActive() ? FloatingToolbarStyle.heightDp() : getStandardTabsViewHeightDp();
+    }
+
+    /** Metrics for legacy tabs, including tabs embedded outside the main pager. */
+    public static int getStandardTabsViewHeightDp() {
         return isMaterial3NavigationBar() ? 64 : getGlassBarHeightDp() + MainTabsHelper.getMainTabsMargin() * 2;
     }
 
@@ -61,7 +66,7 @@ public final class MainTabsUiHelper {
     public static int getTabsViewHeight(int bottomInset) {
         return isMaterial3NavigationBar()
                 ? AndroidUtilities.dp(64) + bottomInset
-                : AndroidUtilities.dp(getTabsViewHeightDp());
+                : AndroidUtilities.dp(getStandardTabsViewHeightDp());
     }
 
     /** В iOS-стиле капсула на 4dp выше, но таб внутри остаётся 48dp — лишнее уходит в паддинг. */
@@ -93,6 +98,9 @@ public final class MainTabsUiHelper {
 
     /** Сдвиг кнопки «написать» над панелью: в M3 всегда 64. */
     public static int getTabsFabOffsetDp() {
+        if (FloatingToolbarStyle.isActive()) {
+            return FloatingToolbarStyle.heightDp();
+        }
         return isMaterial3NavigationBar() ? 64 : getGlassBarHeightDp() + MainTabsHelper.getMainTabsMargin();
     }
 
@@ -144,7 +152,10 @@ public final class MainTabsUiHelper {
     public static void setBlurBounds(RectF rectF, View view, int bottomInset) {
         final int bottom;
         final int top;
-        if (isMaterial3NavigationBar()) {
+        if (FloatingToolbarStyle.isActive()) {
+            bottom = view.getMeasuredHeight() - bottomInset;
+            top = bottom - AndroidUtilities.dp(FloatingToolbarStyle.heightDp());
+        } else if (isMaterial3NavigationBar()) {
             bottom = view.getMeasuredHeight();
             top = bottom - AndroidUtilities.dp(64) - bottomInset;
         } else {

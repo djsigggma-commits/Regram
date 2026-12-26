@@ -348,6 +348,9 @@ public final class EtgBackup {
         bool(list, "navigationDrawer", AppearanceConfig.navigationDrawer);
         bool(list, "immersiveDrawerAnimation", AppearanceConfig.immersiveDrawerAnimation);
         bool(list, "showFeedTab", AppearanceConfig.showFeedTab);
+        list.add(new Entry(SECTION_EXTERA, "feedSource", KIND_INT, 0, 2, null,
+                () -> new JsonPrimitive(AppearanceConfig.feedSource()),
+                value -> AppearanceConfig.feedSource.setConfigInt(value.getAsInt())));
         bool(list, "hideStickerTime", NekoConfig.hideTimeForSticker);
         list.add(new Entry(SECTION_EXTERA, "stickerTimeMode", KIND_INT, 0, 2, null,
                 () -> new JsonPrimitive(ChatsConfig.stickerTimeMode()),
@@ -481,10 +484,18 @@ public final class EtgBackup {
                 () -> new JsonPrimitive(NaConfig.INSTANCE.getIdDcType().Int()),
                 value -> NaConfig.INSTANCE.getIdDcType().setConfigInt(value.getAsInt())));
 
-        // springAnimations у нас стало стилем анимации «назад»: 1 — пружина.
+        // Старые ключи только для импорта. При наличии нового ключа он имеет приоритет.
         list.add(new Entry(SECTION_EXTERA, "springAnimations", KIND_BOOL, 0, 0, null,
-                () -> new JsonPrimitive(NaConfig.INSTANCE.getBackAnimationStyle().Int() == 1),
-                value -> NaConfig.INSTANCE.getBackAnimationStyle().setConfigInt(value.getAsBoolean() ? 1 : 0)));
+                () -> null, value -> UtilsConfig.transitionAnimation.setConfigInt(value.getAsBoolean()
+                        ? UtilsConfig.TRANSITION_SPRING : UtilsConfig.TRANSITION_DEFAULT)));
+        list.add(new Entry(SECTION_EXTERA, "aospTransitions", KIND_BOOL, 0, 0, null,
+                () -> null, value -> {
+                    if (value.getAsBoolean()) {
+                        UtilsConfig.transitionAnimation.setConfigInt(UtilsConfig.TRANSITION_AOSP);
+                    }
+                }));
+        integer(list, "transitionAnimation", UtilsConfig.transitionAnimation,
+                UtilsConfig.TRANSITION_DEFAULT, UtilsConfig.TRANSITION_SPRING);
 
         // Стили MD3 у NagramX трёхпозиционные: 0 стандарт, 1 modern, 2 MD3.
         list.add(new Entry(SECTION_EXTERA, "newSliderStyle", KIND_BOOL, 0, 0, null,

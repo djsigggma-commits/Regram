@@ -31,6 +31,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
@@ -69,6 +70,12 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
     private static final int ID_HIDE_CALLS_TAB = -109;
     private static final int ID_HIDE_PROFILE_TAB = -110;
     private static final int ID_ALWAYS_DOWNLOADS = -111;
+    private static final int ID_TOOLBAR_SETTINGS = -112;
+    private static final int ID_HIDE_PLUGINS_TAB = -113;
+    private static final int ID_SHOW_MUSIC_TAB = -114;
+    private static final int ID_TRANSITION_ANIMATION = -115;
+    private static final int ID_PLUGINS_TAB_MENU = -116;
+    private static final int ID_TAB_ORDER = -117;
 
     /** Кнопка «добавить разделитель». */
     private static final int ID_ADD_DIVIDER = -200;
@@ -149,23 +156,25 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         items.add(UItem.asHeader(getString(R.string.OEGeneral)));
         items.add(UItem.asButton(ID_TABLET_MODE, getString(R.string.OETabletMode),
                 tabletModes()[clamp(NekoConfig.tabletMode.Int(), 3)]));
-        items.add(UItem.asCheck(ID_ALWAYS_DOWNLOADS, getString(R.string.AlwaysShowDownloadIcon))
-                .setChecked(NaConfig.INSTANCE.getAlwaysShowDownloadIcon().Bool()));
-        // Вместо переключателя Spring Animations здесь трёхпозиционный
-        // NaConfig.backAnimationStyle: он покрывает и Spring, и Classic.
+        items.add(UItem.asButton(ID_TRANSITION_ANIMATION, getString(R.string.OETransitionAnimation),
+                transitionAnimations()[UtilsConfig.transitionAnimation()]));
+        items.add(UItem.asShadow(getString(R.string.OETransitionAnimationInfo)));
+        int backAnimation = clamp(NaConfig.INSTANCE.getBackAnimationStyle().Int(), backAnimations().length);
         items.add(UItem.asButton(ID_BACK_ANIMATION, getString(R.string.OEBackAnimation),
-                backAnimations()[clamp(NaConfig.INSTANCE.getBackAnimationStyle().Int(), backAnimations().length)]));
-        items.add(UItem.asShadow(getString(R.string.OEBackAnimationInfo)));
-
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
+                backAnimations()[backAnimation]));
+        if (android.os.Build.VERSION.SDK_INT >= 34 && backAnimation == BACK_ANIMATION_PREDICTIVE) {
             items.add(UItem.asCustom(ID_PREDICTIVE_INTENSITY, createIntensitySlider()));
-            items.add(UItem.asShadow(getString(R.string.OEPredictiveBackInfo)));
         }
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.OEBottomNavigationBar)));
         items.add(UItem.asButton(ID_BOTTOM_NAVIGATION_BAR, getString(R.string.OEBottomNavigationBarMode),
                 bottomNavigationModes()[MainTabsLayout.getBottomNavigationMode()]));
+        items.add(UItem.asButton(ID_TOOLBAR_SETTINGS, getString(R.string.RegramToolbarSettings)));
+        items.add(UItem.asButton(ID_TAB_ORDER, getString(R.string.RegramTabOrder)));
         if (hasBottomTabs()) {
+            items.add(UItem.asCheck(ID_SHOW_MUSIC_TAB, getString(R.string.RegramMusicShowTab))
+                    .setChecked(AppearanceConfig.showMusicTab()));
             items.add(UItem.asCheck(ID_HIDE_TAB_TITLES, getString(R.string.MainTabsHideTitles))
                     .setChecked(NaConfig.INSTANCE.getMainTabsHideTitles().Bool()));
             items.add(UItem.asCheck(ID_HIDE_CONTACTS_TAB, getString(R.string.MainTabsHideContacts))
@@ -174,10 +183,15 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
                     .setChecked(NaConfig.INSTANCE.getMainTabsHideCallsSettings().Bool()));
             items.add(UItem.asCheck(ID_HIDE_PROFILE_TAB, getString(R.string.MainTabsHideProfile))
                     .setChecked(NaConfig.INSTANCE.getMainTabsHideProfile().Bool()));
+            items.add(UItem.asCheck(ID_HIDE_PLUGINS_TAB, getString(R.string.MainTabsHidePlugins))
+                    .setChecked(NaConfig.INSTANCE.getMainTabsHidePlugins().Bool()));
+            items.add(UItem.asButton(ID_PLUGINS_TAB_MENU, getString(R.string.RegramPluginsTabMenu)));
         }
+        items.add(UItem.asCheck(ID_ALWAYS_DOWNLOADS, getString(R.string.AlwaysShowDownloadIcon))
+                .setChecked(NaConfig.INSTANCE.getAlwaysShowDownloadIcon().Bool()));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.OEAppNavigation)));
+        items.add(UItem.asHeader(getString(R.string.OENavigationDrawerHeader)));
         items.add(UItem.asCheck(ID_DRAWER, getString(R.string.OENavigationDrawer))
                 .setChecked(AppearanceConfig.navigationDrawer()));
         if (AppearanceConfig.navigationDrawer()) {
@@ -263,14 +277,14 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
     // ---- обработка ----
 
     private static final int[] LINK_IDS = {
-            ID_TABLET_MODE, ID_BACK_ANIMATION, ID_PREDICTIVE_INTENSITY, ID_BOTTOM_NAVIGATION_BAR,
-            ID_HIDE_TAB_TITLES, ID_HIDE_CONTACTS_TAB, ID_HIDE_CALLS_TAB, ID_HIDE_PROFILE_TAB,
-            ID_DRAWER, ID_IMMERSIVE, ID_ALWAYS_DOWNLOADS
+            ID_TABLET_MODE, ID_TRANSITION_ANIMATION, ID_BACK_ANIMATION, ID_PREDICTIVE_INTENSITY, ID_BOTTOM_NAVIGATION_BAR,
+            ID_HIDE_TAB_TITLES, ID_HIDE_CONTACTS_TAB, ID_HIDE_CALLS_TAB, ID_HIDE_PROFILE_TAB, ID_HIDE_PLUGINS_TAB,
+            ID_DRAWER, ID_IMMERSIVE, ID_ALWAYS_DOWNLOADS, ID_SHOW_MUSIC_TAB, ID_PLUGINS_TAB_MENU, ID_TAB_ORDER
     };
     private static final String[] LINK_KEYS = {
-            "tabletMode", "backAnimation", "predictiveBackIntensity", "bottomNavigationBar",
-            "MainTabsHideTitles", "MainTabsHideContacts", "MainTabsHideCallsSettings", "MainTabsHideProfile",
-            "navigationDrawer", "immersiveDrawerAnimation", "AlwaysShowDownloadIcon"
+            "tabletMode", "transitionAnimation", "backAnimation", "predictiveBackIntensity", "bottomNavigationBar",
+            "MainTabsHideTitles", "MainTabsHideContacts", "MainTabsHideCallsSettings", "MainTabsHideProfile", "MainTabsHidePlugins",
+            "navigationDrawer", "immersiveDrawerAnimation", "AlwaysShowDownloadIcon", "showMusicTab", "pluginsTabMenu", "tabOrder"
     };
 
     private static String linkKey(int id) {
@@ -328,6 +342,18 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
                     });
             return;
         }
+        if (id == ID_TAB_ORDER) {
+            presentFragment(new TabOrderActivity());
+            return;
+        }
+        if (id == ID_PLUGINS_TAB_MENU) {
+            presentFragment(new app.regram.plugins.ui.PluginsTabSettingsActivity());
+            return;
+        }
+        if (id == ID_TOOLBAR_SETTINGS) {
+            presentFragment(new FloatingToolbarSettingsActivity());
+            return;
+        }
         if (id == ID_BOTTOM_NAVIGATION_BAR) {
             showChoice(getString(R.string.OEBottomNavigationBarMode), bottomNavigationModes(),
                     MainTabsLayout.getBottomNavigationMode(), which -> {
@@ -345,16 +371,25 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
                     });
             return;
         }
+        if (id == ID_TRANSITION_ANIMATION) {
+            if (getParentActivity() != null) {
+                showDialog(AlertsCreator.createSingleChoiceDialog(getParentActivity(), transitionAnimations(),
+                        getString(R.string.OETransitionAnimation), UtilsConfig.transitionAnimation(), (dialog, which) -> {
+                            UtilsConfig.transitionAnimation.setConfigInt(which);
+                            if (which != UtilsConfig.TRANSITION_DEFAULT) {
+                                enableAnimations();
+                            }
+                            update();
+                        }));
+            }
+            return;
+        }
         if (id == ID_BACK_ANIMATION) {
             showChoice(getString(R.string.OEBackAnimation), backAnimations(),
                     NaConfig.INSTANCE.getBackAnimationStyle().Int(), which -> {
                         NaConfig.INSTANCE.getBackAnimationStyle().setConfigInt(which);
-                        // Пружинные переходы не работают с выключенными анимациями
-                        // интерфейса, поэтому их взводим принудительно.
                         if (which == BACK_ANIMATION_SPRING) {
-                            MessagesController.getGlobalMainSettings().edit()
-                                    .putBoolean("view_animations", true).apply();
-                            SharedConfig.setAnimationsEnabled(true);
+                            enableAnimations();
                         }
                         update();
                     });
@@ -379,8 +414,12 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
             update();
             return;
         }
+        if (id == ID_SHOW_MUSIC_TAB) {
+            toggleMainTab(AppearanceConfig.showMusicTab);
+            return;
+        }
         if (id == ID_HIDE_TAB_TITLES || id == ID_HIDE_CONTACTS_TAB
-                || id == ID_HIDE_CALLS_TAB || id == ID_HIDE_PROFILE_TAB) {
+                || id == ID_HIDE_CALLS_TAB || id == ID_HIDE_PROFILE_TAB || id == ID_HIDE_PLUGINS_TAB) {
             toggleMainTab(mainTabConfig(id));
             return;
         }
@@ -515,6 +554,8 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
             return NaConfig.INSTANCE.getMainTabsHideContacts();
         } else if (id == ID_HIDE_CALLS_TAB) {
             return NaConfig.INSTANCE.getMainTabsHideCallsSettings();
+        } else if (id == ID_HIDE_PLUGINS_TAB) {
+            return NaConfig.INSTANCE.getMainTabsHidePlugins();
         }
         return NaConfig.INSTANCE.getMainTabsHideProfile();
     }
@@ -553,8 +594,21 @@ public class OpenExteraAppNavigationActivity extends BaseFragment {
         };
     }
 
-    /** Значение NaConfig.backAnimationStyle, соответствующее пружинным переходам. */
+    private static void enableAnimations() {
+        MessagesController.getGlobalMainSettings().edit().putBoolean("view_animations", true).apply();
+        SharedConfig.setAnimationsEnabled(true);
+    }
+
+    private static String[] transitionAnimations() {
+        return new String[]{
+                getString(R.string.Default),
+                getString(R.string.OETransitionAnimationAosp),
+                getString(R.string.OETransitionAnimationSpring),
+        };
+    }
+
     private static final int BACK_ANIMATION_SPRING = 1;
+    private static final int BACK_ANIMATION_PREDICTIVE = 2;
 
     private CharSequence[] backAnimations() {
         if (android.os.Build.VERSION.SDK_INT < 34) {

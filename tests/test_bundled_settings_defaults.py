@@ -1,6 +1,8 @@
 """Portable settings profile and first-run/default/reset policy."""
+import base64
 import json
 from pathlib import Path
+import struct
 import shutil
 import subprocess
 
@@ -14,27 +16,44 @@ ASSET = ROOT / 'TMessagesProj/src/main/assets/regram/default-settings.json'
 def test_profile_contains_selected_settings_but_no_account_or_cache_data():
     profile = json.loads(ASSET.read_text())
     assert set(profile) == {'userconfing', 'mainconfig', 'themeconfig', 'nkmrcfg'}
-    assert profile['mainconfig']['theme'] == 'Monet Dark'
+    assert profile['mainconfig']['theme'] == profile['themeconfig']['lastDayTheme'] == 'Blue'
+    assert profile['themeconfig']['lastDarkTheme'] == 'Monet Dark'
     assert profile['mainconfig']['selectedAutoNightType'] == 0
     assert profile['mainconfig']['useThreeLinesLayout'] is True
     config = profile['nkmrcfg']
-    assert config['SwitchStyle'] == config['SliderStyle'] == 2
+    assert config['SwitchStyle'] == 3 and config['SliderStyle'] == 2
+    assert config['OETransitionAnimation'] == 2 and config['BackAnimationStyle'] == 1
+    assert config['RegramM3Sliders'] and config['RegramLiveProxyPing'] and config['RegramHdBluetoothCalls']
+    assert config['MainTabsHideContacts'] and config['MainTabsHideCallsSettings'] and config['OEAppearanceShowMusicTab']
     assert config['OEAppearanceAvatarCorners'] == 14
     assert config['OEAppearanceSectionRadius'] == 20
-    assert config['OEPillActivePills'] == '5,6,1,7'
-    assert config['OEIconPacksActive'] == 'hu,materialexpressiveicons'
-    assert config['EnableSaveDeletedMessages'] is True
-    assert config['EnableSaveEditsHistory'] is True
-    assert config['RegramAllLeft'] is config['RegramMonoColor'] is False
-    assert config['stickerSize_float'] == 14
-    for values in profile.values():
+    assert config['OEPillActivePills'] == '5,6,1,7,11,10,8,15'
+    assert config['OEPillHiddenPills'] == '1129333249,1129333250,1129333252'
+    assert not {'OEIconPacksActive', 'EnableSaveDeletedMessages', 'EnableSaveEditsHistory'} & config.keys()
+    assert config['RegramAllLeft'] is False and config['RegramMentionSize'] == 2
+    assert config['stickerSize_float'] == 15.819004
+    assert set(profile['userconfing']) == {'saveIncomingPhotos', 'useFingerprint', 'passcodeType', 'autoLockIn'}
+    for section, values in profile.items():
         for key, value in values.items():
-            assert not key.startswith(('userNameOverride_', 'chatNameOverride_', 'accents_'))
-            assert not key.startswith(('lastLoading', '2remoteThemesHash'))
+            assert not key.startswith(('userNameOverride_', 'chatNameOverride_', 'autoNightLocation', 'OEPillRatesCache'))
+            if key.startswith('accents_'):
+                assert section == 'themeconfig' and key == 'accents_bluebubbles.attheme'
+            assert not key.startswith(('lastLoading', '2remoteThemesHash', 'remote_version'))
             assert key not in {'themes2', 'lastKeepMediaCheckTime', 'OELegacyDefaultsGeneration',
                                'OELegacyDefaultsPinned', 'OEIconPacksEditing'}
             assert '/data/' not in str(value)
             assert isinstance(value, (str, bool, int, float))
+
+
+def test_blue_accent_is_a_single_local_palette_without_account_or_remote_theme():
+    theme = json.loads(ASSET.read_text())['themeconfig']
+    encoded = theme['accents_bluebubbles.attheme']
+    data = base64.b64decode(encoded + '=' * (-len(encoded) % 4), validate=True)
+    # Theme.saveThemeAccents v9: header, one palette, TL string, then boolFalse. No TL_theme or account.
+    assert struct.unpack_from('<III', data) == (9, 1, theme['accent_current_bluebubbles.attheme'])
+    assert struct.unpack_from('<II', data, 12) == (0xff3b8fbb, 0xff3b8fbb)
+    assert data[96:124] == b'\x1bMIo6r0qGSFAFAAAAtL8TsDzNX60'
+    assert data[124:] == struct.pack('<I', 0xbc799737)
 
 
 def test_profile_is_applied_before_config_load_and_used_for_item_defaults():
@@ -133,28 +152,32 @@ def test_first_install_existing_install_and_typed_defaults(tmp_path):
                     fresh.assets.path = args[0];
                     ApplicationLoader.applicationContext = fresh;
                     BundledDefaults.initializeForFreshInstall(fresh);
-                    check(value(fresh,"mainconfig","theme").equals("Monet Dark"));
+                    check(value(fresh,"mainconfig","theme").equals("Blue"));
+                    check(value(fresh,"themeconfig","accent_current_bluebubbles.attheme").equals(102));
+                    check(value(fresh,"themeconfig","lastDarkTheme").equals("Monet Dark"));
                     check(value(fresh,"mainconfig","autoNightBrighnessThreshold") instanceof Float);
                     check(value(fresh,"mainconfig","autoNightBrighnessThreshold").equals(0.25f));
                     check(value(fresh,"nkmrcfg","stickerSize") instanceof Float);
-                    check(value(fresh,"nkmrcfg","stickerSize").equals(14.0f));
+                    check(value(fresh,"nkmrcfg","stickerSize").equals(15.819004f));
                     check(value(fresh,"nkmrcfg","SliderStyle") instanceof Integer);
-                    check(value(fresh,"nkmrcfg","EnableSaveDeletedMessages").equals(true));
+                    check(value(fresh,"nkmrcfg","OEAppearanceShowMusicTab").equals(true));
                     fresh.getSharedPreferences("nkmrcfg",0).edit().putInt("SliderStyle",0).commit();
                     BundledDefaults.initializeForFreshInstall(fresh);
                     check(value(fresh,"nkmrcfg","SliderStyle").equals(0));
                     // Default lookup is separate from persisted user values.
                     check(BundledDefaults.configDefault("SliderStyle",1,0).equals(2));
-                    check(BundledDefaults.configDefault("stickerSize",6,0f).equals(14f));
-                    check(BundledDefaults.configDefault("EnableSaveDeletedMessages",0,false).equals(true));
-                    check(BundledDefaults.configDefault("OEPillActivePills",2,"").equals("5,6,1,7"));
+                    check(BundledDefaults.configDefault("stickerSize",6,0f).equals(15.819004f));
+                    check(BundledDefaults.configDefault("RegramHdBluetoothCalls",0,false).equals(true));
+                    check(BundledDefaults.configDefault("SwitchStyle",1,0).equals(3));
+                    check(BundledDefaults.configDefault("OEPillActivePills",2,"").equals("5,6,1,7,11,10,8,15"));
                     check(BundledDefaults.configDefault("missing",5,123L).equals(123L));
                     check(BundledDefaults.configDefault("SliderStyle",0,false).equals(false));
                     android.os.Build.VERSION.SDK_INT = 30;
                     Context oldAndroid = new Context();
                     oldAndroid.assets.path = args[0];
                     BundledDefaults.initializeForFreshInstall(oldAndroid);
-                    check(value(oldAndroid,"mainconfig","theme").equals("Night"));
+                    check(value(oldAndroid,"mainconfig","theme").equals("Blue"));
+                    check(value(oldAndroid,"themeconfig","lastDarkTheme").equals("Night"));
                     check(value(oldAndroid,"themeconfig","lastDayTheme").equals("Blue"));
                     Object set = new Object();
                     check(BundledDefaults.configDefault("SliderStyle",3,set) == set);

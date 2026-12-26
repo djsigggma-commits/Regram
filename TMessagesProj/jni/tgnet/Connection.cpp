@@ -9,6 +9,7 @@
 #include <openssl/rand.h>
 #include <stdlib.h>
 #include <cstring>
+#include <cerrno>
 #include <openssl/sha.h>
 #include <algorithm>
 #include "Connection.h"
@@ -274,6 +275,12 @@ void Connection::onReceivedData(NativeByteBuffer *buffer) {
 }
 
 void Connection::connect() {
+    if (ConnectionsManager::getInstance(currentDatacenter->instanceNum).engineMode) {
+        // Engine mode carries every session in the engine (ConnectionsManagerEngine.cpp): a tgnet socket here is a
+        // path that missed its engineMode guard.
+        if (LOGS_ENABLED) DEBUG_E("connection(%p, account%u, dc%u, type %d) not opened in engine mode", this, currentDatacenter->instanceNum, currentDatacenter->getDatacenterId(), connectionType);
+        return;
+    }
     if (waitForReconnectTimer) {
         return;
     }
@@ -286,6 +293,7 @@ void Connection::connect() {
     }
     connectionInProcess = true;
     connectionState = TcpConnectionStageConnecting;
+    connectStartedWhilePaused = ConnectionsManager::getInstance(currentDatacenter->instanceNum).lastPauseTime != 0;
     isMediaConnection = false;
     uint8_t strategy = ConnectionsManager::getInstance(currentDatacenter->instanceNum).getIpStratagy();
     uint32_t ipv6;
@@ -364,14 +372,8 @@ void Connection::connect() {
     lastPacketLength = 0;
     wasConnected = false;
     hasSomeDataSinceLastConnect = false;
-    bool wsEligible = !currentDatacenter->isCdnDatacenter && connectionType != ConnectionTypeTemp && connectionType != ConnectionTypeProxy;
-    int32_t dcId = (int32_t) currentDatacenter->getDatacenterId();
-    wsEligible = wsEligible && ((dcId >= 1 && dcId <= 5) || dcId == 203);
-    openConnection(hostAddress, hostPort, secret, ipv6 != 0, ConnectionsManager::getInstance(currentDatacenter->instanceNum).currentNetworkType,
-                   wsEligible ? dcId : 0, isMediaConnection);
-    if (webSocketTransport) {
-        setTimeout(30);
-    } else if (connectionType == ConnectionTypeProxy) {
+    openConnection(hostAddress, hostPort, secret, ipv6 != 0, ConnectionsManager::getInstance(currentDatacenter->instanceNum).currentNetworkType);
+    if (connectionType == ConnectionTypeProxy) {
         setTimeout(10);
     } else if (connectionType == ConnectionTypePush) {
         if (isTryingNextPort) {
@@ -417,6 +419,15 @@ bool Connection::isSuspended() {
     return connectionState == TcpConnectionStageSuspended;
 }
 
+void Connection::restartConnectStartedWhilePaused() {
+    if (connectionState != TcpConnectionStageConnecting || !connectStartedWhilePaused) {
+        return;
+    }
+    if (LOGS_ENABLED) DEBUG_D("connection(%p, account%u, dc%u, type %d) restart connect started while paused", this, currentDatacenter->instanceNum, currentDatacenter->getDatacenterId(), connectionType);
+    suspendConnection(false);
+    connect();
+}
+
 bool Connection::isMediaConnectionType(ConnectionType type) {
     return (type & ConnectionTypeGenericMedia) != 0 || (type & ConnectionTypeDownload) != 0;
 }
@@ -453,10 +464,7 @@ void Connection::sendData(NativeByteBuffer *buff, bool reportAck, bool encrypted
 
     uint8_t useSecret = 0;
     if (!firstPacketSent) {
-        if (webSocketTransport) {
-            // WSS terminates at the DC: use unkeyed obfuscated abridged, not a proxy secret.
-            useSecret = 0;
-        } else if (!overrideProxyAddress.empty()) {
+        if (!overrideProxyAddress.empty()) {
             if (!overrideProxySecret.empty()) {
                 useSecret = 1;
             } else if (!secret.empty()) {
@@ -542,18 +550,16 @@ void Connection::sendData(NativeByteBuffer *buff, bool reportAck, bool encrypted
                     bytes[56] = bytes[57] = bytes[58] = bytes[59] = 0xee;
                 }
 
-                if (useSecret != 0 || webSocketTransport) {
+                if (useSecret != 0) {
                     int16_t datacenterId;
-                    // WSS selects test DCs by /apiws_test, not the MTProxy +10000 convention.
-                    bool proxyTestDc = !webSocketTransport && ConnectionsManager::getInstance(currentDatacenter->instanceNum).testBackend;
                     if (isMediaConnection) {
-                        if (proxyTestDc) {
+                        if (ConnectionsManager::getInstance(currentDatacenter->instanceNum).testBackend) {
                             datacenterId = -(int16_t) (10000 + currentDatacenter->getDatacenterId());
                         } else {
                             datacenterId = -(int16_t) currentDatacenter->getDatacenterId();
                         }
                     } else {
-                        if (proxyTestDc) {
+                        if (ConnectionsManager::getInstance(currentDatacenter->instanceNum).testBackend) {
                             datacenterId = (int16_t) (10000 + currentDatacenter->getDatacenterId());
                         } else {
                             datacenterId = (int16_t) currentDatacenter->getDatacenterId();
@@ -684,7 +690,9 @@ void Connection::onDisconnectedInternal(int32_t reason, int32_t error) {
     receivedDataAmount = 0;
     wasConnected = false;
     if (connectionState != TcpConnectionStageSuspended && connectionState != TcpConnectionStageIdle) {
-        connectionState = TcpConnectionStageIdle;
+        // Android aborts the sockets of a backgrounded app and drops its packets until it is resumed
+        bool abortedWhilePaused = reason == 1 && error == ECONNABORTED && ConnectionsManager::getInstance(currentDatacenter->instanceNum).lastPauseTime != 0;
+        connectionState = abortedWhilePaused ? TcpConnectionStageSuspended : TcpConnectionStageIdle;
     }
     ConnectionsManager::getInstance(currentDatacenter->instanceNum).onConnectionClosed(this, reason);
     connectionToken = 0;

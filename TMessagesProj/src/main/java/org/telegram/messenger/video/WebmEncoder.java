@@ -70,14 +70,16 @@ public class WebmEncoder {
         }
 
         boolean error = false;
+        boolean canceled = false;
         Bitmap bitmap = null;
+        FrameDrawer frameDrawer = null;
         try {
 
             bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             ByteBuffer buffer = ByteBuffer.allocateDirect(bitmap.getByteCount());
 
             Canvas canvas = new Canvas(bitmap);
-            FrameDrawer frameDrawer = new FrameDrawer(params);
+            frameDrawer = new FrameDrawer(params);
 
             final int framesCount = (int) Math.ceil(params.framerate * (params.duration / 1000.0));
             for (int frame = 0; frame < framesCount; ++frame) {
@@ -95,8 +97,9 @@ public class WebmEncoder {
                     params.callback.didWriteData(Math.min(maxFileSize, params.cacheFile.length()), (float) frame / framesCount);
                 }
 
-                if (frame % 3 == 0 && params.callback != null) {
-                    params.callback.checkConversionCanceled();
+                if (frame % 3 == 0 && params.callback != null && params.callback.checkConversionCanceled()) {
+                    canceled = true;
+                    break;
                 }
             }
         } catch (Exception e) {
@@ -104,9 +107,20 @@ public class WebmEncoder {
             error = true;
         } finally {
             stop(ptr);
+            if (frameDrawer != null) {
+                try {
+                    frameDrawer.release();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
             if (bitmap != null) {
                 bitmap.recycle();
             }
+        }
+
+        if (canceled) {
+            return true;
         }
 
         long fileSize = params.cacheFile.length();
@@ -140,6 +154,10 @@ public class WebmEncoder {
 
         private final Path clipPath;
 
+        private final ArrayList<Bitmap> ownedBitmaps = new ArrayList<>();
+        private final ArrayList<RLottieNative> ownedLotties = new ArrayList<>();
+        private final ArrayList<AnimatedFileDrawable> ownedAnimatedDrawables = new ArrayList<>();
+
         public FrameDrawer(MediaCodecVideoConvertor.ConvertVideoParams params) {
             this.W = params.resultWidth;
             this.H = params.resultHeight;
@@ -151,21 +169,89 @@ public class WebmEncoder {
 
             photo = BitmapFactory.decodeFile(params.videoPath);
 
-            mediaEntities.addAll(params.mediaEntities);
+            try {
+                mediaEntities.addAll(params.mediaEntities);
+                for (int a = 0, N = mediaEntities.size(); a < N; a++) {
+                    VideoEditedInfo.MediaEntity entity = mediaEntities.get(a);
+                    if (
+                        entity.type == VideoEditedInfo.MediaEntity.TYPE_STICKER ||
+                        entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO ||
+                        entity.type == VideoEditedInfo.MediaEntity.TYPE_ROUND
+                    ) {
+                        initStickerEntity(entity);
+                    } else if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT) {
+                        initTextEntity(entity);
+                    }
+                }
+
+                clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            } catch (Throwable t) {
+                release();
+                throw t;
+            }
+        }
+
+        public void release() {
             for (int a = 0, N = mediaEntities.size(); a < N; a++) {
-                VideoEditedInfo.MediaEntity entity = mediaEntities.get(a);
-                if (
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_STICKER ||
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO ||
-                    entity.type == VideoEditedInfo.MediaEntity.TYPE_ROUND
-                ) {
-                    initStickerEntity(entity);
-                } else if (entity.type == VideoEditedInfo.MediaEntity.TYPE_TEXT) {
-                    initTextEntity(entity);
+                detachOwned(mediaEntities.get(a));
+            }
+            for (int a = 0; a < ownedLotties.size(); a++) {
+                try {
+                    ownedLotties.get(a).recycle();
+                } catch (Exception e) {
+                    FileLog.e(e);
                 }
             }
+            ownedLotties.clear();
+            for (int a = 0; a < ownedAnimatedDrawables.size(); a++) {
+                try {
+                    ownedAnimatedDrawables.get(a).recycle();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            ownedAnimatedDrawables.clear();
+            for (int a = 0; a < ownedBitmaps.size(); a++) {
+                Bitmap b = ownedBitmaps.get(a);
+                if (!b.isRecycled()) {
+                    b.recycle();
+                }
+            }
+            ownedBitmaps.clear();
+            if (photo != null && !photo.isRecycled()) {
+                photo.recycle();
+            }
+        }
 
-            clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        private void detachOwned(VideoEditedInfo.MediaEntity entity) {
+            if (entity == null) {
+                return;
+            }
+            if (entity.lottieNative != null && ownedLotties.contains(entity.lottieNative)) {
+                entity.lottieNative = null;
+            }
+            if (entity.animatedFileDrawable != null && ownedAnimatedDrawables.contains(entity.animatedFileDrawable)) {
+                entity.animatedFileDrawable = null;
+            }
+            if (entity.bitmap != null && ownedBitmaps.contains(entity.bitmap)) {
+                entity.bitmap = null;
+                entity.roundRadiusCanvas = null;
+            }
+            if (entity.entities != null) {
+                for (int i = 0; i < entity.entities.size(); ++i) {
+                    VideoEditedInfo.EmojiEntity e = entity.entities.get(i);
+                    if (e != null) {
+                        detachOwned(e.entity);
+                    }
+                }
+            }
+        }
+
+        private Bitmap own(Bitmap bitmap) {
+            if (bitmap != null) {
+                ownedBitmaps.add(bitmap);
+            }
+            return bitmap;
         }
 
         public void draw(Canvas canvas, int frame) {
@@ -341,11 +427,15 @@ public class WebmEncoder {
             } else if (entity.subType == 3) {
                 editText.setFrameColor(0);
                 editText.setTextColor(entity.color);
+            } else if (entity.subType == 4) {
+                editText.setFrameColor(0);
+                editText.setTextColor(entity.color);
+                editText.setStrokeColor(AndroidUtilities.computePerceivedBrightness(entity.color) >= .25f ? Color.BLACK : Color.WHITE);
             }
 
             editText.measure(View.MeasureSpec.makeMeasureSpec(entity.viewWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(entity.viewHeight, View.MeasureSpec.EXACTLY));
             editText.layout(0, 0, entity.viewWidth, entity.viewHeight);
-            entity.bitmap = Bitmap.createBitmap(entity.viewWidth, entity.viewHeight, Bitmap.Config.ARGB_8888);
+            entity.bitmap = own(Bitmap.createBitmap(entity.viewWidth, entity.viewHeight, Bitmap.Config.ARGB_8888));
             Canvas canvas = new Canvas(entity.bitmap);
             editText.draw(canvas);
 
@@ -372,12 +462,16 @@ public class WebmEncoder {
                 if (entity.W <= 0 || entity.H <= 0) {
                     return;
                 }
-                entity.bitmap = Bitmap.createBitmap(entity.W, entity.H, Bitmap.Config.ARGB_8888);
+                entity.bitmap = own(Bitmap.createBitmap(entity.W, entity.H, Bitmap.Config.ARGB_8888));
                 entity.lottieNative = RLottieNative.createFromFile(entity.text);
+                if (entity.lottieNative != null) {
+                    ownedLotties.add(entity.lottieNative);
+                }
                 entity.framesPerDraw = entity.lottieNative != null ? (float) entity.lottieNative.getFps() / fps : 0;
             } else if ((entity.subType & 4) != 0) {
                 entity.looped = false;
                 entity.animatedFileDrawable = new AnimatedFileDrawable(new File(entity.text), true, 0, 0, null, null, null, 0, UserConfig.selectedAccount, true, 512, 512, null);
+                ownedAnimatedDrawables.add(entity.animatedFileDrawable);
                 entity.framesPerDraw = (float) entity.animatedFileDrawable.getFps() / fps;
                 entity.currentFrame = 1;
                 entity.animatedFileDrawable.getNextFrame(true);
@@ -393,7 +487,7 @@ public class WebmEncoder {
                 if (entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO) {
                     opts.inMutable = true;
                 }
-                entity.bitmap = BitmapFactory.decodeFile(path, opts);
+                entity.bitmap = own(BitmapFactory.decodeFile(path, opts));
                 if (entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO && entity.bitmap != null) {
                     entity.roundRadius = AndroidUtilities.dp(12) / (float) Math.min(entity.viewWidth, entity.viewHeight);
                     Pair<Integer, Integer> orientation = AndroidUtilities.getImageOrientation(entity.text);

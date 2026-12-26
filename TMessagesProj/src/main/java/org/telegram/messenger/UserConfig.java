@@ -424,6 +424,9 @@ public class UserConfig extends BaseController {
     }
 
     public SharedPreferences getPreferences() {
+        if (!app.regram.plugins.PluginSinkGate.allowSessionPreferences()) {
+            return null;
+        }
         if (currentAccount == 0) {
             return ApplicationLoader.applicationContext.getSharedPreferences("userconfing", Context.MODE_PRIVATE);
         } else {
@@ -474,6 +477,8 @@ public class UserConfig extends BaseController {
     }
 
     public void clearConfig() {
+        app.regram.chats.LocalNotesActivity.clearAccount(currentAccount, getClientUserId());
+        app.regram.chats.ChatTools.clearAccount(currentAccount, getClientUserId());
         getPreferences().edit().clear().apply();
 
         sharingMyLocationUntil = 0;

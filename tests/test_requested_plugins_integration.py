@@ -16,7 +16,9 @@ def test_plugins_are_in_settings_and_native_bottom_navigation():
     assert 'TABS_COUNT = 5' in tabs
     assert 'new app.regram.plugins.ui.PluginsActivity(true)' in tabs
     assert 'page.setCurrentAccount(currentAccount)' in tabs
-    assert 'return getTabsCount() - 1;' in tabs
+    assert 'return MainTabsHelper.getPluginsPosition();' in tabs
+    assert "return isPluginsTabHidden() ? -1 : position('u');" in source(
+        'tw/nekomimi/nekogram/helpers/MainTabsHelper.java')
     assert 'presentFragment(new app.regram.plugins.ui.PluginsActivity())' in settings
 
 

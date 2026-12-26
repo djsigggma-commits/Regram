@@ -19,6 +19,8 @@ import com.google.android.material.loadingindicator.LoadingIndicator;
 import app.regram.appearance.M3CircularProgress;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLog;
 
 public class CircularProgressDrawable extends Drawable implements Drawable.Callback {
 
@@ -33,19 +35,25 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
     private M3CircularProgress m3;
     private LoadingIndicator m3IndicatorView;
     private Drawable m3Drawable;
+    private boolean m3Animating;
+    private int m3FramesWithoutDraw;
+    private boolean m3IndicatorPending;
+    private int m3IndicatorSize;
+    private int m3Alpha = 255;
+    private static final int M3_IDLE_FRAMES = 60;
 
     public CircularProgressDrawable() {
         this(0xffffffff);
     }
     public CircularProgressDrawable(int color) {
         setColor(color);
-        setStyle(M3CircularProgress.STYLE_LOADING_INDICATOR, AndroidUtilities.getActivity());
+        setStyle(M3CircularProgress.STYLE_LOADING_INDICATOR, null);
     }
     public CircularProgressDrawable(float size, float thickness, int color) {
         this.size = size;
         this.thickness = thickness;
         setColor(color);
-        setStyle(M3CircularProgress.STYLE_LOADING_INDICATOR, AndroidUtilities.getActivity());
+        setStyle(M3CircularProgress.STYLE_LOADING_INDICATOR, null);
     }
     // Конструктор с цветом дорожки включает стиль 2
     public CircularProgressDrawable(float size, float thickness, int trackColor, int color) {
@@ -61,28 +69,16 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
     public void setStyle(int style, Context context) {
         style = M3CircularProgress.degradeStyle(style);
         if (currentStyle == style
-                && (style != M3CircularProgress.STYLE_LOADING_INDICATOR || m3Drawable != null)) {
+                && (style != M3CircularProgress.STYLE_LOADING_INDICATOR || m3Drawable != null || m3IndicatorPending)) {
             return;
         }
         currentStyle = style;
         final Drawable previous = m3Drawable;
-        if (style == M3CircularProgress.STYLE_LOADING_INDICATOR && context != null) {
-            if (m3IndicatorView == null) {
-                m3IndicatorView = new LoadingIndicator(new ContextThemeWrapper(context,
-                        com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar));
-            }
-            m3IndicatorView.setIndicatorSize((int) size);
-            m3IndicatorView.setIndicatorColor(currentColor);
-            m3Drawable = m3IndicatorView.getDrawable();
-            if (m3Drawable != null) {
-                m3Drawable.setCallback(this);
-                m3Drawable.setVisible(isVisible(), false);
-                updateIndicatorBounds();
-            }
-        } else {
-            m3Drawable = null;
-            m3IndicatorView = null;
-        }
+        m3Drawable = null;
+        m3IndicatorView = null;
+        m3Animating = false;
+        m3IndicatorPending = style == M3CircularProgress.STYLE_LOADING_INDICATOR;
+        m3IndicatorSize = (int) size;
         if (previous != null && previous != m3Drawable) {
             previous.setVisible(false, false);
             previous.setCallback(null);
@@ -106,6 +102,38 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
         trackColor = color;
         if (m3 != null) {
             m3.setTrackColor(color);
+        }
+    }
+
+    private void ensureIndicator() {
+        if (!m3IndicatorPending) {
+            return;
+        }
+        m3IndicatorPending = false;
+        final Context context = ApplicationLoader.applicationContext;
+        if (context == null) {
+            return;
+        }
+        try {
+            m3IndicatorView = new LoadingIndicator(new ContextThemeWrapper(context,
+                    com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar));
+            m3IndicatorView.setIndicatorSize(m3IndicatorSize);
+            m3IndicatorView.setIndicatorColor(currentColor);
+            m3Drawable = m3IndicatorView.getDrawable();
+        } catch (Throwable t) {
+            FileLog.e(t);
+            m3IndicatorView = null;
+            m3Drawable = null;
+        }
+        m3Animating = false;
+        m3FramesWithoutDraw = 0;
+        if (m3Drawable != null) {
+            m3Drawable.setCallback(this);
+            m3Drawable.setVisible(false, false);
+            if (m3Alpha != 255) {
+                m3Drawable.setAlpha(m3Alpha);
+            }
+            updateIndicatorBounds();
         }
     }
 
@@ -149,11 +177,15 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
         if (start < 0) {
             start = SystemClock.elapsedRealtime();
         }
+        if (m3IndicatorPending && currentStyle == M3CircularProgress.STYLE_LOADING_INDICATOR) {
+            ensureIndicator();
+        }
         if (currentStyle == M3CircularProgress.STYLE_LOADING_INDICATOR && m3Drawable != null) {
             if (getCallback() == null && !isVisible()) {
                 setVisible(true, false);
             }
-            m3Drawable.setVisible(isVisible(), false);
+            setM3Animating(isVisible());
+            m3FramesWithoutDraw = 0;
             m3Drawable.draw(canvas);
             return;
         }
@@ -209,17 +241,32 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
         m3Drawable.setBounds(x, y, x + side, y + side);
     }
 
+    private void setM3Animating(boolean animating) {
+        if (m3Drawable == null || m3Animating == animating) {
+            return;
+        }
+        m3Animating = animating;
+        m3FramesWithoutDraw = 0;
+        m3Drawable.setVisible(animating, false);
+    }
+
     @Override
     public boolean setVisible(boolean visible, boolean restart) {
         final boolean changed = super.setVisible(visible, restart);
-        if (m3Drawable != null) {
-            m3Drawable.setVisible(visible, restart);
+        if (!visible) {
+            setM3Animating(false);
+        } else if (restart && m3Animating && m3Drawable != null) {
+            m3Drawable.setVisible(true, true);
         }
         return changed;
     }
 
     @Override
     public void invalidateDrawable(@NonNull Drawable who) {
+        if (who == m3Drawable && m3Animating && ++m3FramesWithoutDraw > M3_IDLE_FRAMES) {
+            setM3Animating(false);
+            return;
+        }
         invalidateSelf();
     }
 
@@ -244,6 +291,7 @@ public class CircularProgressDrawable extends Drawable implements Drawable.Callb
     @Override
     public void setAlpha(int alpha) {
         paint.setAlpha(alpha);
+        m3Alpha = alpha;
         if (m3Drawable != null) {
             m3Drawable.setAlpha(alpha);
         }

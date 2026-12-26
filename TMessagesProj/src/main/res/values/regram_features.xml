@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="RegramFeatures">re:gram features</string>
-    <string name="RegramFeaturesInfo">Appearance, Termux Bridge, Doc Viewer, S Pen and credits</string>
+    <string name="RegramFeaturesInfo">Appearance, connection, camera and tools</string>
+    <string name="RegramFeaturesAppearance">Appearance</string>
+    <string name="RegramFeaturesConnection">Connectivity and calls</string>
+    <string name="RegramFeaturesCamera">Camera and video messages</string>
+    <string name="RegramFeaturesTools">Tools</string>
+    <string name="RegramFeaturesVisualHint">MonoColor, AllLeft, avatars and folders</string>
+    <string name="RegramFeaturesThemeHint">Colors, contrast and opacity</string>
+    <string name="RegramFeaturesFontsHint">Import and choose fonts</string>
+    <string name="RegramFeaturesBypassHint">Routes, Cloudflare and diagnostics</string>
+    <string name="RegramFeaturesAudioHint">Headphones with the phone mic</string>
+    <string name="RegramFeaturesDualHint">Switch cameras faster while recording</string>
+    <string name="RegramFeaturesZoomHint">Adjust zoom while recording</string>
+    <string name="RegramFeaturesDocHint">Read PDFs, documents and books</string>
+    <string name="RegramFeaturesPenHint">Text selection and hover actions</string>
+    <string name="RegramFeaturesTermuxHint">Pair Termux and manage commands</string>
+    <string name="RegramFeaturesCreditsHint">Team, projects and donations</string>
 </resources>

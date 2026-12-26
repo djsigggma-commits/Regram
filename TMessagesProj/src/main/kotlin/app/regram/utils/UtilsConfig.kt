@@ -19,6 +19,11 @@ object UtilsConfig {
     /** ActionBarLayout.BACK_ANIMATION_SPRING */
     private const val BACK_ANIMATION_SPRING = 1
 
+    // Значения совпадают с TransitionAnimation.prefId в exteraGram.
+    const val TRANSITION_DEFAULT = 0
+    const val TRANSITION_AOSP = 1
+    const val TRANSITION_SPRING = 2
+
     private val sync = Any()
     private val configs = ArrayList<ConfigItem>()
 
@@ -30,6 +35,19 @@ object UtilsConfig {
 
     @JvmStatic
     fun getPreferences(): SharedPreferences = NekoConfig.getPreferences()
+
+    @JvmField
+    val transitionAnimation =
+        addConfig("OETransitionAnimation", ConfigItem.configTypeInt, TRANSITION_SPRING)
+
+    @JvmStatic
+    fun transitionAnimation(): Int {
+        ensureLoaded()
+        return when (val mode = transitionAnimation.Int()) {
+            in TRANSITION_DEFAULT..TRANSITION_SPRING -> mode
+            else -> TRANSITION_SPRING
+        }
+    }
 
     /**
      * Чувствительность жеста «назад»: множитель прогресса. Хранится целым в процентах
@@ -64,15 +82,7 @@ object UtilsConfig {
         applyMotionDefaults()
     }
 
-    /**
-     * В exteraGram пружинные переходы включены по умолчанию (springAnimations = true).
-     * У NagramX же BackAnimationStyle по умолчанию 0 (Classic), а весь пружинный путь
-     * в ActionBarLayout — включая перенесённый масштаб карточки — живёт под
-     * USE_SPRING_ANIMATION == SPRING. Без этого перенос анимаций не виден вообще.
-     *
-     * Трогаем только если пользователь стиль явно не выбирал: его выбор важнее нашего.
-     * Читается один раз при старте, до загрузки класса ActionBarLayout.
-     */
+    /** До разделения настроек пружинные переходы зависели от стиля жеста назад. */
     @JvmStatic
     fun applyMotionDefaults() {
         try {
@@ -80,6 +90,12 @@ object UtilsConfig {
             val key = NaConfig.backAnimationStyle.key
             if (!prefs.contains(key)) {
                 NaConfig.backAnimationStyle.setConfigInt(BACK_ANIMATION_SPRING)
+            }
+            if (!prefs.contains(transitionAnimation.key)) {
+                transitionAnimation.setConfigInt(
+                    if (NaConfig.backAnimationStyle.Int() == BACK_ANIMATION_SPRING) TRANSITION_SPRING
+                    else TRANSITION_DEFAULT
+                )
             }
         } catch (e: Exception) {
             FileLog.e(e)

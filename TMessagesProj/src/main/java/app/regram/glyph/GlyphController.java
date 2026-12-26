@@ -151,16 +151,12 @@ public final class GlyphController {
 
     /** Отбиндить сервис — вызывается при выключении фичи в настройках. */
     public synchronized void shutdown() {
-        // Phone (1): явно погасить зоны и закрыть сессию до отвязки сервиса.
-        try {
-            if (stripManager != null && stripSessionOpen) {
-                stripManager.turnOff();
-                stripManager.closeSession();
-            }
-        } catch (Throwable t) {
-            FileLog.e(t);
-        }
-        hideMatrixLogo();
+        handler.removeCallbacks(hideLogoRunnable);
+        handler.removeCallbacks(breathRunnable);
+        GlyphManager strip = stripManager;
+        GlyphMatrixManager matrix = matrixManager;
+        boolean sessionOpen = stripSessionOpen;
+        boolean registered = matrixRegistered;
         initialized = false;
         stripSessionOpen = false;
         matrixRegistered = false;
@@ -169,24 +165,46 @@ public final class GlyphController {
         callActive = false;
         glyphBusy = false;
         lastFlashAt = 0;
-        handler.removeCallbacks(hideLogoRunnable);
-        handler.removeCallbacks(breathRunnable);
-        try {
-            if (stripManager != null) {
-                stripManager.unInit();
-            }
-        } catch (Throwable t) {
-            FileLog.e(t);
-        }
         stripManager = null;
-        try {
-            if (matrixManager != null) {
-                matrixManager.unInit();
-            }
-        } catch (Throwable t) {
-            FileLog.e(t);
-        }
         matrixManager = null;
+        if (strip != null) {
+            if (sessionOpen) {
+                try {
+                    strip.turnOff();
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+                try {
+                    strip.closeSession();
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }
+            try {
+                strip.unInit();
+            } catch (Throwable t) {
+                FileLog.e(t);
+            }
+        }
+        if (matrix != null) {
+            if (registered) {
+                try {
+                    matrix.closeAppMatrix();
+                } catch (Throwable t) {
+                    FileLog.e(t);
+                }
+            }
+            try {
+                matrix.unInit();
+            } catch (Throwable t) {
+                FileLog.e(t);
+            }
+        }
+        Bitmap logo = matrixLogoBitmap;
+        matrixLogoBitmap = null;
+        if (logo != null && !logo.isRecycled()) {
+            logo.recycle();
+        }
     }
 
     public void onNewMessages(List<MessageObject> messages, int account) {
@@ -355,64 +373,83 @@ public final class GlyphController {
     }
 
     private void initStrip(Context context) {
-        stripManager = GlyphManager.getInstance(context);
-        stripManager.init(new GlyphManager.Callback() {
+        final GlyphManager manager = GlyphManager.getInstance(context);
+        stripManager = manager;
+        manager.init(new GlyphManager.Callback() {
             @Override
             public void onServiceConnected(ComponentName componentName) {
-                boolean registered = false;
-                if (Common.is20111()) {
-                    // Nothing Phone (1), все пять групп зон A–E поддерживаются SDK.
-                    registered = stripManager.register(Glyph.DEVICE_20111);
-                } else if (Common.is22111()) {
-                    registered = stripManager.register(Glyph.DEVICE_22111);
-                } else if (Common.is23111()) {
-                    registered = stripManager.register(Glyph.DEVICE_23111);
-                } else if (Common.is23113()) {
-                    registered = stripManager.register(Glyph.DEVICE_23113);
-                } else if (Common.is24111()) {
-                    registered = stripManager.register(Glyph.DEVICE_24111);
-                } else if (Common.is25111()) {
-                    registered = stripManager.register(Glyph.DEVICE_25111);
-                }
-                if (!registered) {
-                    return;
-                }
-                try {
-                    stripManager.openSession();
-                    stripSessionOpen = true;
-                    onGlyphServiceReady();
-                } catch (GlyphException e) {
-                    FileLog.e(e);
+                synchronized (GlyphController.this) {
+                    if (stripManager != manager) {
+                        return;
+                    }
+                    boolean registered = false;
+                    if (Common.is20111()) {
+                        registered = manager.register(Glyph.DEVICE_20111);
+                    } else if (Common.is22111()) {
+                        registered = manager.register(Glyph.DEVICE_22111);
+                    } else if (Common.is23111()) {
+                        registered = manager.register(Glyph.DEVICE_23111);
+                    } else if (Common.is23113()) {
+                        registered = manager.register(Glyph.DEVICE_23113);
+                    } else if (Common.is24111()) {
+                        registered = manager.register(Glyph.DEVICE_24111);
+                    } else if (Common.is25111()) {
+                        registered = manager.register(Glyph.DEVICE_25111);
+                    }
+                    if (!registered) {
+                        return;
+                    }
+                    try {
+                        manager.openSession();
+                        stripSessionOpen = true;
+                        onGlyphServiceReady();
+                    } catch (GlyphException e) {
+                        FileLog.e(e);
+                    }
                 }
             }
 
             @Override
             public void onServiceDisconnected(ComponentName componentName) {
-                stripSessionOpen = false;
-                handler.post(() -> glyphBusy = false);
+                synchronized (GlyphController.this) {
+                    if (stripManager == manager) {
+                        stripSessionOpen = false;
+                        handler.post(() -> glyphBusy = false);
+                    }
+                }
             }
         });
     }
 
     private void initMatrix(Context context) {
-        matrixManager = GlyphMatrixManager.getInstance(context);
-        matrixManager.init(new GlyphMatrixManager.Callback() {
+        final GlyphMatrixManager manager = GlyphMatrixManager.getInstance(context);
+        matrixManager = manager;
+        manager.init(new GlyphMatrixManager.Callback() {
             @Override
             public void onServiceConnected(ComponentName componentName) {
-                matrixRegistered = matrixManager.register(
-                        Common.is23112() ? Glyph.DEVICE_23112 : Glyph.DEVICE_25111p);
-                if (matrixRegistered) {
-                    onGlyphServiceReady();
+                synchronized (GlyphController.this) {
+                    if (matrixManager != manager) {
+                        return;
+                    }
+                    matrixRegistered = manager.register(
+                            Common.is23112() ? Glyph.DEVICE_23112 : Glyph.DEVICE_25111p);
+                    if (matrixRegistered) {
+                        onGlyphServiceReady();
+                    }
                 }
             }
 
             @Override
             public void onServiceDisconnected(ComponentName componentName) {
-                matrixRegistered = false;
-                handler.post(() -> {
-                    glyphBusy = false;
-                    handler.removeCallbacks(breathRunnable);
-                });
+                synchronized (GlyphController.this) {
+                    if (matrixManager == manager) {
+                        matrixRegistered = false;
+                        handler.post(() -> {
+                            glyphBusy = false;
+                            handler.removeCallbacks(breathRunnable);
+                        });
+                    }
+                }
             }
         });
     }
@@ -427,11 +464,12 @@ public final class GlyphController {
 
     /** Короткая вспышка всех зон — реакция на входящее сообщение. */
     private void pulseStrip() {
-        if (stripManager == null || !stripSessionOpen) {
+        GlyphManager manager = stripManager;
+        if (manager == null || !stripSessionOpen) {
             return;
         }
         try {
-            GlyphFrame frame = stripManager.getGlyphFrameBuilder()
+            GlyphFrame frame = manager.getGlyphFrameBuilder()
                     .buildChannelA()
                     .buildChannelB()
                     .buildChannelC()
@@ -441,7 +479,7 @@ public final class GlyphController {
                     .buildCycles(2)
                     .buildInterval(120)
                     .build();
-            stripManager.animate(frame);
+            manager.animate(frame);
         } catch (Throwable t) {
             FileLog.e(t);
         }
@@ -449,8 +487,12 @@ public final class GlyphController {
 
     /** Медленное «дыхание» на время записи голосового; гасится через turnOff(). */
     private void breatheStrip() {
+        GlyphManager manager = stripManager;
+        if (manager == null) {
+            return;
+        }
         try {
-            GlyphFrame frame = stripManager.getGlyphFrameBuilder()
+            GlyphFrame frame = manager.getGlyphFrameBuilder()
                     .buildChannelA()
                     .buildChannelB()
                     .buildChannelC()
@@ -460,7 +502,7 @@ public final class GlyphController {
                     .buildCycles(RECORDING_MAX_CYCLES)
                     .buildInterval(0)
                     .build();
-            stripManager.animate(frame);
+            manager.animate(frame);
         } catch (Throwable t) {
             FileLog.e(t);
         }
@@ -471,7 +513,8 @@ public final class GlyphController {
     }
 
     private void showMatrixLogo(int brightness, boolean autoHide) {
-        if (matrixManager == null || !matrixRegistered) {
+        GlyphMatrixManager manager = matrixManager;
+        if (manager == null || !matrixRegistered) {
             return;
         }
         Context context = ApplicationLoader.applicationContext;
@@ -495,7 +538,7 @@ public final class GlyphController {
                     .build(context);
             // setAppMatrixFrame, а не setMatrixFrame: у приложения приоритет ниже
             // Glyph Toy, и системный глиф-сервис не должен с ним конфликтовать.
-            matrixManager.setAppMatrixFrame(frame.render());
+            manager.setAppMatrixFrame(frame.render());
             handler.removeCallbacks(hideLogoRunnable);
             if (autoHide) {
                 handler.postDelayed(hideLogoRunnable, LOGO_SHOW_MS);
@@ -506,8 +549,9 @@ public final class GlyphController {
     }
 
     private Bitmap getMatrixLogoBitmap(Context context) {
-        if (matrixLogoBitmap != null) {
-            return matrixLogoBitmap;
+        Bitmap cached = matrixLogoBitmap;
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
         }
         Drawable icon = context.getDrawable(R.drawable.regram_icon_monochrome);
         if (icon == null) {
@@ -536,11 +580,12 @@ public final class GlyphController {
     }
 
     private void hideMatrixLogo() {
-        if (matrixManager == null || !matrixRegistered) {
+        GlyphMatrixManager manager = matrixManager;
+        if (manager == null || !matrixRegistered) {
             return;
         }
         try {
-            matrixManager.closeAppMatrix();
+            manager.closeAppMatrix();
         } catch (Throwable t) {
             FileLog.e(t);
         }

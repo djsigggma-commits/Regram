@@ -64,7 +64,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -122,17 +121,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
         SizeNotifierFrameLayout frameLayout = (SizeNotifierFrameLayout) fragmentView;
 
-        if (needActionBarBlur()) {
-            actionBar.setDrawBlurBackground(frameLayout);
-        }
-
         listView = new app.regram.appearance.SectionCardRecyclerView(context);
-        listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                frameLayout.invalidateBlur();
-            }
-        });
         listView.additionalClipBottom = dp(200);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
@@ -160,7 +149,8 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             var holder = listView.findViewHolderForAdapterPosition(position);
             var key = getKey();
             if (key != null && holder != null && listAdapter.isEnabled(holder) && rowMapReverse.containsKey(position)) {
-                app.regram.settings.utils.SettingsRowMenu.show(this, view, String.format(Locale.getDefault(), "https://%s/%s?r=%s", getMessagesController().linkPrefix, tw.nekomimi.nekogram.helpers.SettingsHelper.linkPathFor(getKey()), rowMapReverse.get(position)));
+                app.regram.settings.utils.SettingsRowMenu.show(this, view,
+                        SettingsHelper.settingsLink(key, rowMapReverse.get(position), null));
                 return true;
             }
             return false;
@@ -380,6 +370,11 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         return null;
     }
 
+    public final String searchLink(String row) {
+        String key = getKey();
+        return key == null ? null : SettingsHelper.settingsLink(key, row, null);
+    }
+
     public String getSearchTitle() {
         return getActionBarTitle();
     }
@@ -407,21 +402,6 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
 
         public BlurContentView(Context context) {
             super(context);
-            needBlur = hasWhiteActionBar();
-            blurBehindViews.add(this);
-        }
-
-        @Override
-        protected void drawList(Canvas blurCanvas, boolean top, ArrayList<IViewWithInvalidateCallback> views) {
-            for (int j = 0; j < listView.getChildCount(); j++) {
-                View child = listView.getChildAt(j);
-                if (child.getY() < listView.blurTopPadding + dp(100)) {
-                    int restore = blurCanvas.save();
-                    blurCanvas.translate(getX() + child.getX(), getY() + listView.getY() + child.getY());
-                    child.draw(blurCanvas);
-                    blurCanvas.restoreToCount(restore);
-                }
-            }
         }
 
         @Override
@@ -430,7 +410,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             if (hasWhiteActionBar() && listView.canScrollVertically(-1)) {
                 rectTmp.set(0, 0, getMeasuredWidth(), 1);
                 blurScrimPaint.setColor(getThemedColor(Theme.key_divider));
-                drawBlurRect(canvas, getY(), rectTmp, blurScrimPaint, true);
+                canvas.drawRect(rectTmp, blurScrimPaint);
             }
         }
     }
@@ -649,6 +629,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                 }
             }));
 
+            var favorites = app.regram.settings.ShortcutsActivity.prepareSearch(this, results);
             final ArrayList<SettingsSearchResult> filtered = new ArrayList<>(results);
             final String[] currentQuery = new String[]{""};
             final int searchHeight = dp(36);
@@ -753,7 +734,8 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                         }
                         titleToSet = ss;
                     }
-                    cell.setTextAndValueAndIcon(titleToSet, path, r.iconResId, position < filtered.size() - 1);
+                    int icon = favorites.contains(r.settingLink) ? R.drawable.msg_fave : r.iconResId;
+                    cell.setTextAndValueAndIcon(titleToSet, path, icon, position < filtered.size() - 1);
                 }
 
                 @Override
@@ -763,14 +745,21 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             };
 
             searchListView.setAdapter(adapter);
+            searchListView.setOnItemLongClickListener((v, position, x, y) -> {
+                if (position < 0 || position >= filtered.size()) return false;
+                String link = filtered.get(position).settingLink;
+                if (!app.regram.settings.ShortcutsActivity.toggleFavorite(favorites, link)) return false;
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                searchListView.post(() -> {
+                    if (dialog.isShowing() && !searchListView.isComputingLayout()) adapter.notifyDataSetChanged();
+                });
+                return true;
+            });
             searchListView.setOnItemClickListener((v, position) -> {
                 if (position < 0 || position >= filtered.size()) return;
                 SettingsSearchResult r = filtered.get(position);
-                try {
-                    if (r.openRunnable != null) r.openRunnable.run();
-                } catch (Exception ignore) {
-                }
                 dialog.dismiss();
+                if (r.openRunnable != null) r.openRunnable.run();
             });
 
             containerLayout.addView(searchListView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
@@ -795,7 +784,8 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
                     } else {
                         String[] parts = q.split("\\s+");
                         for (SettingsSearchResult item : results) {
-                            String title = item.searchTitle == null ? "" : item.searchTitle.toLowerCase();
+                            String title = (item.searchTitle + " " + item.path1 + " "
+                                    + (item.path2 == null ? "" : item.path2)).toLowerCase();
                             boolean ok = true;
                             for (String p : parts) {
                                 if (!title.contains(p)) {

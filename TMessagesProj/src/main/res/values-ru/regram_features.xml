@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="RegramFeatures">Функционал re:gram</string>
-    <string name="RegramFeaturesInfo">Оформление, Termux Bridge, Doc Viewer, S Pen, создатели и источники</string>
+    <string name="RegramFeaturesInfo">Оформление, связь, камера и инструменты</string>
+    <string name="RegramFeaturesAppearance">Оформление</string>
+    <string name="RegramFeaturesConnection">Связь и звонки</string>
+    <string name="RegramFeaturesCamera">Камера и видеосообщения</string>
+    <string name="RegramFeaturesTools">Инструменты</string>
+    <string name="RegramFeaturesVisualHint">MonoColor, AllLeft, аватары и папки</string>
+    <string name="RegramFeaturesThemeHint">Цвета, контраст и прозрачность</string>
+    <string name="RegramFeaturesFontsHint">Импорт и выбор шрифтов</string>
+    <string name="RegramFeaturesBypassHint">Маршруты, Cloudflare и диагностика</string>
+    <string name="RegramFeaturesAudioHint">Наушники и микрофон телефона</string>
+    <string name="RegramFeaturesDualHint">Быстрая смена камер при записи кружков</string>
+    <string name="RegramFeaturesZoomHint">Приближение во время записи</string>
+    <string name="RegramFeaturesDocHint">Чтение PDF, документов и книг</string>
+    <string name="RegramFeaturesPenHint">Выделение текста и меню при наведении</string>
+    <string name="RegramFeaturesTermuxHint">Подключение Termux и доступ к командам</string>
+    <string name="RegramFeaturesCreditsHint">Команда, проекты и поддержка</string>
 </resources>

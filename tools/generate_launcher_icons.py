@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Generate launcher icons from the supplied light/dark square artwork.
 
-Keep the artwork inside the adaptive icon's 66/108 dp safe zone: Samsung's
-launcher masks and scales a full-bleed background much more aggressively.
-The -night resources follow the device's dark mode. Notification artwork uses
-only the clean logo's alpha mask: white on transparent, independent of theme.
+Keep the plane inside the adaptive icon's safe zone while extending the
+background through the bleed area. Provide a matching -night adaptive icon
+so Android does not select a legacy bitmap in dark mode. Notification artwork
+uses only the clean logo's alpha mask, independent of theme.
 """
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "TMessagesProj/src/branding/res"
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 CANVAS = 432
-# Android adaptive icons reserve 18dp bleed on each side of their 108dp canvas;
-# the guaranteed safe center is 66dp. Keep all artwork within it (264/432px).
-ADAPTIVE_ART_WIDTH = 264
+# Android masks the center 72dp of a 108dp canvas (18dp bleed on each side).
+ADAPTIVE_VIEWPORT = 288
+# The clean 600x430 mark is positioned here in the supplied 1081x1081 artwork.
+ART_MARK_OFFSET = (229, 343)
 ADAPTIVE_MARK_WIDTH = 208
 NOTIFICATION_SIZES = {"mdpi": 24, "hdpi": 36, "xhdpi": 48, "xxhdpi": 72, "xxxhdpi": 96}
 
@@ -45,13 +46,38 @@ def mark_layer(mark, width):
     return layer
 
 
+def adaptive_layers(artwork, mark_alpha):
+    # Rebuild the background under the plane, leaving the surrounding waves intact.
+    mark_mask = Image.new("L", artwork.size)
+    mark_mask.paste(mark_alpha, ART_MARK_OFFSET)
+    background = artwork.copy()
+    background.paste(artwork.getpixel((540, 250)), (0, 0, *artwork.size),
+                     mark_mask.point(lambda value: 255 if value else 0).filter(ImageFilter.MaxFilter(7)))
+    # Discard the thin export border before extending edge pixels into the bleed.
+    tile = background.crop((1, 1, artwork.width - 1, artwork.height - 1)).resize(
+        (ADAPTIVE_VIEWPORT, ADAPTIVE_VIEWPORT), Image.Resampling.LANCZOS)
+    inset = (CANVAS - ADAPTIVE_VIEWPORT) // 2
+    base = Image.new("RGBA", (CANVAS, CANVAS))
+    base.paste(tile, (inset, inset))
+    base.paste(tile.crop((0, 0, 1, tile.height)).resize((inset, tile.height)), (0, inset))
+    base.paste(tile.crop((tile.width - 1, 0, tile.width, tile.height)).resize((inset, tile.height)),
+               (inset + tile.width, inset))
+    for edge, start in ((inset, 0), (inset + tile.height - 1, inset + tile.height)):
+        row = base.crop((0, edge, CANVAS, edge + 1))
+        base.paste(row.resize((CANVAS, inset)), (0, start))
+
+    plane = Image.new("RGBA", artwork.size, artwork.getpixel((650, 365)))
+    plane.putalpha(mark_mask)
+    foreground = mark_layer(plane, ADAPTIVE_VIEWPORT)
+    return base, foreground
+
+
 def generate():
     for variant, qualifier in (("light", ""), ("dark", "-night")):
         with Image.open(ROOT / f"logo/icon_{variant}.png") as source, \
              Image.open(ROOT / "logo/icon_clean_light.png") as mono_source:
             artwork = source.convert("RGBA")
-            base = Image.new("RGBA", (CANVAS, CANVAS), artwork.getpixel((0, 0)))
-            foreground = mark_layer(artwork, ADAPTIVE_ART_WIDTH)
+            base, foreground = adaptive_layers(artwork, mono_source.getchannel("A"))
             directory = RES / f"drawable{qualifier}-nodpi"
             directory.mkdir(parents=True, exist_ok=True)
             for name, image in (("regram_launcher_background", base),
@@ -69,8 +95,6 @@ def generate():
                 for name in ("ic_launcher_regram", "ic_launcher_regram_round"):
                     icon.save(directory / f"{name}.png", optimize=True)
 
-    directory = RES / "mipmap-anydpi-v26"
-    directory.mkdir(parents=True, exist_ok=True)
     xml = '''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/regram_launcher_background"/>
@@ -78,8 +102,13 @@ def generate():
     <monochrome android:drawable="@drawable/regram_launcher_monochrome"/>
 </adaptive-icon>
 '''
-    for name in ("ic_launcher_regram", "ic_launcher_regram_round"):
-        (directory / f"{name}.xml").write_text(xml, encoding="utf-8")
+    # Night mode is matched before density: without a -night XML, a -night
+    # legacy PNG can win over the default anydpi-v26 adaptive icon.
+    for qualifier in ("", "-night"):
+        directory = RES / f"mipmap{qualifier}-anydpi-v26"
+        directory.mkdir(parents=True, exist_ok=True)
+        for name in ("ic_launcher_regram", "ic_launcher_regram_round"):
+            (directory / f"{name}.xml").write_text(xml, encoding="utf-8")
 
     generate_notification_icons()
 

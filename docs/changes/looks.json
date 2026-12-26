@@ -1,0 +1,21 @@
+{
+  "feature": "looks",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/QuickThemeActivity.java",
+      "before_sha256": "29c3ee37a32fec90c9357324a140ed49303d42e93d2801876c9fb1835d9dcaf4",
+      "sha256": "7f79d7c2414253a6e5c418d6a11406aff28612fa500b3db6a5471576d0c7e423"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/ShortcutsActivity.java",
+      "before_sha256": "dfe99471c4d224c8860e64d80c9b16a9d61ad50ee57a68d03c3a04c806e0bca4",
+      "sha256": "237cb5ef3d4336ff01f5a347a18ccfe08f0e03b0d95db6e9847040689e735f30"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/settings/AppearanceProfilesActivity.java": "2b6190dcf63358ad28676cc09a9be44a7eb5dfdc4bae3121f9c6cbe001d0fc7c",
+    "TMessagesProj/src/main/java/app/regram/appearance/AppearanceProfile.java": "ae59bb20ca0e42dcd29188cc7cb38f66a60404405c18e6659640217bdaf55f9d",
+    "TMessagesProj/src/main/res/values/regram_looks.xml": "7d6d760d9454a792656fea3062e74fc966d1cdf68f19ab47fbdf32d9a42c7268",
+    "TMessagesProj/src/main/res/values-ru/regram_looks.xml": "115a8e55da6498be612f3cbfd66e520b91efb7acd0fc53f2606a3210e97a0363"
+  }
+}

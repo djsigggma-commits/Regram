@@ -3,7 +3,7 @@
 ## Настройка
 
 **Настройки → Настройки re:gram → Функционал re:gram → HD звук звонков по Bluetooth.**
-По умолчанию выключена (`NekoConfig.regramHdBluetoothCalls`). Номер версии не менялся.
+В [стартовом профиле](DEFAULT_SETTINGS.md) включена (`NekoConfig.regramHdBluetoothCalls`). Сохранённый выбор пользователя имеет приоритет.
 
 Состояние настройки и наличие выхода **Bluetooth A2DP** и встроенного микрофона
 проверяются один раз в `VoIPService.onCreate`, до настройки звука. Если наушники

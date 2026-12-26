@@ -96,12 +96,12 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.WalletActivity;
-import org.telegram.utils.settings.SharedSettings;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -123,12 +123,11 @@ import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
 import org.telegram.ui.Components.HintsController;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
-import org.telegram.ui.Components.InstantCameraView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
@@ -172,10 +171,12 @@ import tw.nekomimi.nekogram.helpers.MainTabsHelper;
 import tw.nekomimi.nekogram.helpers.MonetHelper;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
-import tw.nekomimi.nekogram.settings.NekoSettingsActivity;
 import tw.nekomimi.nekogram.ui.BottomBuilder;
 import tw.nekomimi.nekogram.utils.AndroidUtil;
 import xyz.nextalone.nagram.NaConfig;
+
+import app.regram.appearance.AppearanceConfig;
+import app.regram.appearance.SettingsIconStyle;
 
 import kotlin.Unit;
 
@@ -238,7 +239,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
-        observersGroup = NotificationCenter.getGlobalInstance()
+        observersGroup = getNotificationCenter()
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
@@ -335,13 +336,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 if (id == -1) {
                     if (hasMainTabs) {
                         // no back on the main tab: the left button opens the QR code (with the search open, the action bar closes it instead)
-                        final Bundle args = new Bundle();
-                        args.putLong("user_id", getUserConfig().getClientUserId());
-                        args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
-                        presentFragment(new QrShareActivity(args));
+                        openOwnQrCode();
                     } else {
                         finishFragment();
                     }
+                } else if (id == 3) {
+                    openOwnQrCode();
                 } else if (id == 2) {
                     presentSettingFragment(new LogoutActivity());
                 }
@@ -376,6 +376,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         otherItem = menu.addItem(1, R.drawable.ic_ab_other);
         otherItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+        if (!hasMainTabs) {
+            otherItem.addSubItem(3, R.drawable.msg_qrcode, getString(R.string.QrCode));
+        }
         otherItem.addSubItem(2, R.drawable.msg_leave, getString(R.string.LogOut));
 
         search = new ProfileActivity.SearchAdapter(this, context) {
@@ -768,7 +771,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     /** The list does not stop with the avatar half hidden: it scrolls on to the shown or the hidden avatar. */
     private void snapAvatarHide() {
-        if (avatarGooey == null || searchItem != null && searchItem.isSearchFieldVisible2() || avatarHideShown <= 0 || avatarHideShown >= 1) {
+        if (avatarGooey == null || searchItem != null && searchItem.isSearchFieldVisible2() || avatarHideShown <= 0 || avatarHideShown >= 1 || !listView.canScrollVertically(1)) {
             return;
         }
         if (avatarHideShown >= 0.5f) {
@@ -832,7 +835,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 getString(R.string.GraceSuggestionMessage),
                 null, null,
                 getString(R.string.GraceSuggestionButton), v -> {
-                    Browser.openUrl(getContext(), getMessagesController().premiumManageSubscriptionUrl);
+                    Browser.openUrl(getContext(), getMessagesController().config.premiumManageSubscriptionUrl.get());
                     getMessagesController().removeSuggestion(0, "PREMIUM_GRACE");
                 }
             ));
@@ -865,7 +868,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        if (accountNumbers.size() > 0) {
+        if (accountNumbers.size() > 0 && !NaConfig.INSTANCE.getHideAccountsSection().Bool()) {
             items.add(UItem.asHeader(getString(R.string.SettingsAccounts)));
             for (int i = 0; i < accountNumbers.size(); ++i) {
                 items.add(AccountCell.Factory.of(i, accountNumbers.get(i)));
@@ -873,12 +876,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        // Настройки NagramX по умолчанию спрятаны: у форка свои экраны, а второй
-        // набор тех же настроек рядом только путает. Строку включают на экране
-        // «Other» (GeneralConfig.showNagramSettings).
-        if (app.regram.general.GeneralConfig.showNagramSettings()) {
-            items.add(SettingCell.Factory.of(100, 0xFF3CCFFF, 0xFF007AFF, R.drawable.filled_profile_settings, getString(R.string.NekoSettings)));
-        }
         // Как в exteraGram 12.9.0 (SettingsActivity.java:899): знак приложения вместо
         // шестерёнки, акцент фирменного цвета на обе точки градиента.
         items.add(SettingCell.Factory.of(-1, 0xFF3B738F, 0xFF3B738F, R.drawable.regram_icon_tile, getString(R.string.OpenExteraPreferences), getString(R.string.OpenExteraInfo)));
@@ -927,11 +924,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 long balance = c.getBalance().amount;
                 items.add(SettingCell.Factory.of(12, 0xFFEFA612, 0xFFE77512, R.drawable.settings_stars, getString(R.string.TelegramStars), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
             }
-            StarsController.getInstance(currentAccount, true).getBalance();
-            if (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive()))) {
-                final StarsController c = StarsController.getTonInstance(currentAccount);
-                final long balance = c.getBalance().amount;
-                items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
+            final StarsController tonEarnings = StarsController.getTonInstance(currentAccount);
+            final TL_stars.StarsAmount tonBalance = tonEarnings.getBalance();
+            if (tonEarnings.balanceAvailable() && tonBalance.positive()) {
+                items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
             }
 
 
@@ -1068,7 +1064,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
                 break;
             case 16:
-                UserSelectorBottomSheet.open(0, BirthdayController.getInstance(UserConfig.selectedAccount).getState());
+                GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
                 break;
 
             case 17:
@@ -1102,20 +1098,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null));
                 break;
             }
-            case 100: {
-                presentFragment(new NekoSettingsActivity());
-                break;
-            }
             case -1: {
                 presentFragment(new OpenExteraSettingsActivity());
-                break;
-            }
-            case 26: {
-                presentFragment(new AudioRecorderSettingsActivity());
-                break;
-            }
-            case 27: {
-                presentFragment(new HeaderSettingsActivity());
                 break;
             }
         }
@@ -1418,6 +1402,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final TextView valueView;
         private final boolean mini;
         private boolean hasBackground = true;
+        private int sourceIcon;
+        private int sourceIconColorTop;
+        private int sourceIconColorBottom;
 
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             this(context, resourcesProvider, false);
@@ -1473,7 +1460,31 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
             valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            updateIconStyle();
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
+        }
+
+        private void updateIconStyle() {
+            // Keep the shared applyIconColors() unchanged for polls, data usage and other screens.
+            final int style = AppearanceConfig.settingsIconStyle();
+            if (hasBackground && sourceIcon != 0 && style != AppearanceConfig.SETTINGS_ICONS_DEFAULT) {
+                iconBackground.setCircle(style == AppearanceConfig.SETTINGS_ICONS_FILLED);
+                int accent = SettingsIconStyle.accentColor(sourceIconColorTop, resourcesProvider);
+                SettingsIconStyle.apply(iconView, iconLayout, sourceIcon, accent,
+                        Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), style);
+            } else {
+                iconLayout.setBackground(iconBackground);
+                iconView.setImageResource(sourceIcon);
+                applyIconColors(iconView, iconBackground, sourceIconColorTop, sourceIconColorBottom, resourcesProvider);
+            }
+            final int iconSize = dp(!mini && (iconBackground.isCircle()
+                    || style != AppearanceConfig.SETTINGS_ICONS_DEFAULT && hasBackground) ? 36 : 28);
+            final ViewGroup.LayoutParams params = iconLayout.getLayoutParams();
+            if (params != null && params.width != iconSize) {
+                params.width = iconSize;
+                params.height = iconSize;
+                iconLayout.setLayoutParams(params);
+            }
         }
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
@@ -1495,15 +1506,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTranslationX(icon == 0 ? dp(2) : 0);
             subtitleView.setTranslationX(icon == 0 ? dp(2) : 0);
 
-            iconView.setImageResource(icon);
-            applyIconColors(iconView, iconBackground, iconColorTop, iconColorBottom, resourcesProvider);
-            final int iconSize = dp(iconBackground.isCircle() && !mini ? 36 : 28);
-            final ViewGroup.LayoutParams iconParams = iconLayout.getLayoutParams();
-            if (iconParams != null && iconParams.width != iconSize) {
-                iconParams.width = iconSize;
-                iconParams.height = iconSize;
-                iconLayout.setLayoutParams(iconParams);
-            }
+            sourceIcon = icon;
+            sourceIconColorTop = iconColorTop;
+            sourceIconColorBottom = iconColorBottom;
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
             subtitleView.setText(subtitle);
@@ -2087,6 +2092,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private boolean leftButtonIsBack = true;
+
+    private void openOwnQrCode() {
+        final Bundle args = new Bundle();
+        args.putLong("user_id", getUserConfig().getClientUserId());
+        args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
+        presentFragment(new QrShareActivity(args));
+    }
 
     private void checkUi_menuItems() {
         if (!hasMainTabs) {

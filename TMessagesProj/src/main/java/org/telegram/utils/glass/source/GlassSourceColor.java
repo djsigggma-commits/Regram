@@ -5,7 +5,7 @@ import android.graphics.Paint;
 
 import androidx.annotation.NonNull;
 
-public final class GlassSourceColor implements GlassSource {
+public class GlassSourceColor implements GlassSource {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int color;
 

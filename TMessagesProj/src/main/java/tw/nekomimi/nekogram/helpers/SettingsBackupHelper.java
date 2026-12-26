@@ -23,6 +23,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.PushListenerController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.CheckBoxCell;
@@ -30,9 +31,11 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -180,11 +183,40 @@ public final class SettingsBackupHelper {
                 () -> importSettingsConfirmed(context, settingsFile));
     }
 
-    public static void importSettingsConfirmed(Context context, File settingsFile) {
-        try {
-            JsonObject configJson = GsonUtil.toJsonObject(FileUtil.readUtf8String(settingsFile));
-            importSettings(configJson);
+    public static void importSettings(Context context, JsonObject configJson) {
+        AlertUtil.showConfirm(context,
+                getString(R.string.ImportSettingsAlert),
+                R.drawable.msg_photo_settings_solar,
+                getString(R.string.Import),
+                true,
+                () -> importSettingsConfirmed(context, configJson));
+    }
 
+    public static void importSettingsConfirmed(Context context, File settingsFile) {
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                JsonObject configJson = GsonUtil.toJsonObject(FileUtil.readUtf8String(settingsFile));
+                importSettings(configJson);
+                AndroidUtilities.runOnUIThread(() -> showRestartAlert(context));
+            } catch (Exception e) {
+                AndroidUtilities.runOnUIThread(() -> AlertUtil.showSimpleAlert(context, e));
+            }
+        });
+    }
+
+    public static void importSettingsConfirmed(Context context, JsonObject configJson) {
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                importSettings(configJson);
+                AndroidUtilities.runOnUIThread(() -> showRestartAlert(context));
+            } catch (Exception e) {
+                AndroidUtilities.runOnUIThread(() -> AlertUtil.showSimpleAlert(context, e));
+            }
+        });
+    }
+
+    private static void showRestartAlert(Context context) {
+        try {
             AlertDialog restart = new AlertDialog(context, 0);
             restart.setTitle(getString(R.string.NagramX));
             restart.setMessage(getString(R.string.RestartAppToTakeEffect));
@@ -214,13 +246,16 @@ public final class SettingsBackupHelper {
             configTypes.putAll(app.regram.general.GeneralConfig.getConfigTypes());
         } catch (Throwable ignore) {
         }
+        configTypes.put("OEVoskLanguage", ConfigItem.configTypeString);
         String[] preservePrefixes = {
                 AyuGhostPreferences.ghostReadExclusionPrefix,
                 AyuGhostPreferences.ghostTypingExclusionPrefix,
                 AyuSavePreferences.saveExclusionPrefix,
+                AyuSavePreferences.saveEditedExclusionPrefix,
                 LocalNameHelper.chatNameOverridePrefix,
                 LocalNameHelper.userNameOverridePrefix,
                 DialogConfig.customForumTabPrefix,
+                DialogConfig.forumDisplayModePrefix,
                 LocalPeerColorHelper.KEY_PREFIX,
                 LocalPremiumStatusHelper.KEY_PREFIX,
                 BookmarksHelper.KEY_PREFIX
@@ -335,13 +370,16 @@ public final class SettingsBackupHelper {
         builder.setView(linearLayout);
         builder.setPositiveButton(getString(R.string.ExportTheme), (dialog, which) -> {
             boolean includeApiKeys = checkBoxCell.isChecked();
-            try {
-                File cacheFile = new File(AndroidUtilities.getCacheDir(), new Date() + ".nekox-settings.json");
-                FileUtil.writeUtf8String(SettingsBackupHelper.backupSettingsJson(false, 4, includeApiKeys), cacheFile);
-                ShareUtil.shareFile(context, cacheFile);
-            } catch (Exception e) {
-                AlertUtil.showSimpleAlert(context, e);
-            }
+            Utilities.globalQueue.postRunnable(() -> {
+                try {
+                    String timestamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+                    File cacheFile = new File(AndroidUtilities.getCacheDir(), timestamp + ".nekox-settings.json");
+                    FileUtil.writeUtf8String(SettingsBackupHelper.backupSettingsJson(false, 4, includeApiKeys), cacheFile);
+                    AndroidUtilities.runOnUIThread(() -> ShareUtil.shareFile(context, cacheFile));
+                } catch (Exception e) {
+                    AndroidUtilities.runOnUIThread(() -> AlertUtil.showSimpleAlert(context, e));
+                }
+            });
         });
         builder.setNegativeButton(getString(R.string.Cancel), null);
         builder.show();

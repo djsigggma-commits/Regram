@@ -36,7 +36,7 @@ object NaConfig {
             loadConfig(false)
             updatePreferredTranslateTargetLangList()
             fixConfig()
-            if (!BuildVars.LOGS_ENABLED) {
+            if (!BuildVars.LOGS_ENABLED && showRPCError.Bool()) {
                 showRPCError.setConfigBool(false)
             }
             initialized = true
@@ -149,6 +149,12 @@ object NaConfig {
             "RepeatAsCopy",
             ConfigItem.configTypeBool,
             false
+        )
+    val showEditAndForward =
+        addConfig(
+            "EditAndForward",
+            ConfigItem.configTypeBool,
+            true
         )
     val doubleTapAction =
         addConfig(
@@ -651,6 +657,12 @@ object NaConfig {
             ConfigItem.configTypeInt,
             0
         )
+    val hideAccountsSection =
+        addConfig(
+            "HideAccountsSection",
+            ConfigItem.configTypeBool,
+            false
+        )
     val hidePremiumSection =
         addConfig(
             "HidePremiumSection",
@@ -1143,6 +1155,12 @@ object NaConfig {
             ConfigItem.configTypeString,
             ""
         )
+    val transcribeProviderSystemService =
+        addConfig(
+            "TranscribeProviderSystemService",
+            ConfigItem.configTypeString,
+            ""
+        )
     val hideDividers =
         addConfig(
             "HideDividers",
@@ -1494,6 +1512,12 @@ object NaConfig {
     val mainTabsHideProfile =
         addConfig(
             "MainTabsHideProfile",
+            ConfigItem.configTypeBool,
+            false
+        )
+    val mainTabsHidePlugins =
+        addConfig(
+            "MainTabsHidePlugins",
             ConfigItem.configTypeBool,
             false
         )

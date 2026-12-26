@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEPlayerLyricsSource">Источник текста</string>
+    <string name="OEPlayerLyricsAutomatic">Автоматически</string>
+    <string name="OEPlayerLyricsCurrentSource">Сейчас: %1$s</string>
+    <string name="OEPlayerLyricsNoSource">текста нет</string>
+    <string name="OEPlayerLyricsSourcesConsent">Онлайн-поиск передаёт название трека и исполнителя выбранному сервису. В автоматическом режиме запросы могут отправляться в LRCLIB, lrcmux, Better Lyrics, Paxsenix, Binimum, LyricsPlus, NetEase, YouTube Music, Я.Музыку, Genius и поиск Apple Music. Некоторые сервисы могут требовать входа или быть недоступны в вашем регионе; плеер не обходит эти ограничения.</string>
+</resources>

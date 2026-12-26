@@ -1,0 +1,12 @@
+<resources>
+    <string name="RegramMusicSound">Music equalizer</string>
+    <string name="RegramSoundNormalize">Level volume</string>
+    <string name="RegramSoundMeter">Left and right music levels</string>
+    <string name="RegramSoundHint">Listen as you adjust. Cancel restores the previous sound. Volume leveling gently adjusts quiet and loud passages. Only local music playback is affected, not voice messages or Cast.</string>
+    <string name="RegramSoundBand">%1$d Hz   %2$s dB</string>
+    <string name="RegramSoundPreset">Presets</string>
+    <string name="RegramSoundFlat">Flat</string>
+    <string name="RegramSoundBass">Bass</string>
+    <string name="RegramSoundVoice">Vocals</string>
+    <string name="RegramSoundBright">Bright</string>
+</resources>

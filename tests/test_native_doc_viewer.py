@@ -306,7 +306,10 @@ def test_format_selection_and_binary_sniff(reader, tmp_path):
 def test_native_integration_privacy_and_lifecycle_contracts():
     utility = (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java").read_text()
     assert "NativeDocViewer.tryOpen" in utility
-    assert "restrict, message.currentAccount, nativeProtected)" in utility
+    assert "mimeType, message, activity, resourcesProvider, restrict)" in utility
+    assert "int account = message != null ? message.currentAccount : UserConfig.selectedAccount" in utility
+    assert "restrict || message != null && (message.messageOwner.noforwards" in utility
+    assert "mimeType, nativeProtected, account)" in utility
     assert "isPeerNoForwards(message.getDialogId())" in utility
     native = (SOURCE / "NativeDocViewer.java").read_text()
     assert 'option("enabled", false)' in native

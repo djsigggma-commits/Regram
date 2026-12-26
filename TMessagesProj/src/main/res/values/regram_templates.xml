@@ -1,0 +1,16 @@
+<resources>
+    <string name="RegramChatTools">Chat tools</string>
+    <string name="RegramChatStyle">Bubbles in this chat</string>
+    <string name="RegramChatStyleHint">These settings apply only to this chat on this device. Automatic follows your general settings. Reset and apply to remove all overrides.</string>
+    <string name="RegramTemplates">Reply templates</string>
+    <string name="RegramNewTemplate">New template</string>
+    <string name="RegramDeleteTemplate">Delete this template?</string>
+    <string name="RegramTemplateTitle">Template name</string>
+    <string name="RegramTemplateBody">Reply text</string>
+    <string name="RegramTemplateHint">Tap a template to edit or hold to delete. Templates stay on this device for this account. In a chat, choose ⋮ → Chat tools → Reply templates. Inserting a template creates an ordinary draft, which Telegram may sync. Nothing is sent automatically.</string>
+    <string name="RegramTemplateVars">{name} — first name or chat title\n{date} — today’s date\n{time} — local time</string>
+    <string name="RegramTemplateInvalid">Enter a name and a reply. If this template has changed, reopen it.</string>
+    <string name="RegramManageTemplates">Manage templates</string>
+    <string name="RegramInsertTemplate">Insert into draft</string>
+    <string name="RegramTemplateUnavailable">Cannot insert the template. Check the message length and try again.</string>
+</resources>

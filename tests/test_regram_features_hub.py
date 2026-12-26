@@ -38,9 +38,20 @@ def test_hub_routes_retained_screens_without_changing_settings():
     assert 'roundVideoZoomRow = addRow("zoomSlider", "RegramRoundVideoZoomTitle")' in source
     assert 'presentFragment(new RoundVideoZoomSettingsActivity())' in source
     assert 'presentFragment(new FontsSettingsActivity())' in source
-    assert source.count('setTextAndValueAndIcon(')==6
+    assert source.count('cell.setCategory(') == 11
+    assert 'new SettingsCategoryCell(mContext, getResourceProvider(), true)' in source
+    assert 'showSettingsSearchDialog()' in source
+    assert 'tw.nekomimi.nekogram.ui.cells.HeaderCell' in source
+    assert 'ViewCompat.setAccessibilityHeading' in source
+    for group, rows in [('appearance', ['nativeVisual', 'quickTheme', 'fonts']),
+                        ('connection', ['bypass', 'bluetoothCalls']),
+                        ('camera', ['dualCamera', 'roundVideoZoom']),
+                        ('tools', ['documentViewer', 'spen', 'termux'])]:
+        section = source.split(f'{group}Header = addRow();')[1].split(f'{group}End = addRow();')[0]
+        assert re.findall(r'(\w+)Row = addRow', section) == rows
+    assert source.index('toolsEnd = addRow();') < source.index('creditsRow = addRow')
     assert 'nativePluginStyles' not in source
-    assert 'R.drawable.msg_groups, false' in source
+    assert 'R.drawable.msg_groups, 0xFF74859A, false' in source
 
 
 def test_other_features_move_to_hub_without_duplicates():
@@ -57,7 +68,7 @@ def test_other_features_move_to_hub_without_duplicates():
         assert row not in other
     assert 'creditsDividerRow' not in other
     helper=(ROOT/'TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/SettingsHelper.java').read_text()
-    assert 'return HOST_REGRAM + "/features";' in helper
+    assert 'case "regram_features": return "features";' in helper
     assert 'moveRows("other", "features", "regramTermuxBridge", "regramDocumentViewer", "regramSPen", "regramCreatorsAndSources")' in helper
     assert 'new app.regram.settings.RegramFeaturesActivity()' in helper
 

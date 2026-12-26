@@ -22,22 +22,24 @@ def method(source, signature):
 
 
 def test_glyph_settings_are_reachable_on_nothing():
-    source = (JAVA / 'app/regram/settings/OpenExteraOtherActivity.java').read_text()
+    source = (JAVA / 'app/regram/settings/OpenExteraGeneralActivity.java').read_text()
     rows = method(source, 'protected void updateRows()')
     assert 'GlyphController.getInstance().isSupported()' in rows
-    assert 'glyphRow = addRow("glyph")' in rows
+    assert 'isSupported() ? addRow("glyph") : -1' in rows
     assert 'presentFragment(new OpenExteraGlyphActivity())' in source
 
 
 def test_phone1_registration_and_all_zone_animations():
     source = CONTROLLER.read_text()
     assert 'Common.is20111()' in source
-    assert 'stripManager.register(Glyph.DEVICE_20111)' in source
+    assert 'if (stripManager != manager)' in source
+    assert 'manager.register(Glyph.DEVICE_20111)' in source
     for signature in ('private void pulseStrip()', 'private void breatheStrip()'):
         animation = method(source, signature)
         for zone in 'ABCDE':
             assert f'.buildChannel{zone}()' in animation
-        assert 'stripManager.animate(frame)' in animation
+        assert 'GlyphManager manager = stripManager;' in animation
+        assert 'manager.animate(frame)' in animation
 
 
 def test_async_connection_resumes_recording_and_call_and_shutdown_turns_off():
@@ -47,8 +49,8 @@ def test_async_connection_resumes_recording_and_call_and_shutdown_turns_off():
     assert 'handler.post(' in ready
     assert 'updateGlyphActivity();' in ready
     shutdown = method(source, 'public synchronized void shutdown()')
-    assert shutdown.index('stripManager.turnOff()') < shutdown.index('stripManager.unInit()')
-    assert 'stripManager.closeSession()' in shutdown
+    assert 'GlyphManager strip = stripManager;' in shutdown
+    assert shutdown.index('strip.turnOff()') < shutdown.index('strip.closeSession()') < shutdown.index('strip.unInit()')
     preview = method(source, 'public void preview()')
     assert preview.index('if (glyphBusy)') < preview.index('pulseStrip()')
 

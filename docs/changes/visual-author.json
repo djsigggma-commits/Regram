@@ -1,0 +1,9 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/NativeVisualSettingsActivity.java",
+      "before_sha256": "d9941211f3437f1df829dcb9d4bee1a136f5d53d6d33c98133449319491d180a",
+      "sha256": "c75d305d6c59e4308a552fbc1488d0d3679014fb98c377d86f7a2d4eed4ab797"
+    }
+  ]
+}

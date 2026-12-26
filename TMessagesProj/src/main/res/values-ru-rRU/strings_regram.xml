@@ -2,17 +2,6 @@
 <resources>
     <string name="RegramSupporterTitle">Поддержка re:gram</string>
     <string name="RegramSupporterInfo">Этот пользователь поддержал разработку re:gram и получил эксклюзивный значок. Если хотите так же — денежно поддержите разработку клиента по реквизитам, указанным в настройках re:gram → Создатели и источники.</string>
-    <string name="RegramRecommendedHeader">Рекомендуемые плагины</string>
-    <string name="RegramRecommendedDownload">Загрузить рекомендованный пакет дополнений</string>
-    <string name="RegramRecommendedPrompt">Установить рекомендованный пакет плагинов из @regram_backdoor_plugins? Плагины выполняют сторонний код и могут получить доступ к аккаунту. Позже это можно сделать в Настройки → Плагины.</string>
-    <string name="RegramRecommendedInstall">Установить</string>
-    <string name="RegramRecommendedLater">Не сейчас</string>
-    <string name="RegramRecommendedHint">Ищет файлы плагинов в последних публикациях @regram_backdoor_plugins. Загрузка и включение — только по запросу.</string>
-    <string name="RegramRecommendedWarning">Скачать и включить %1$d плагинов из @regram_backdoor_plugins? Плагины выполняют сторонний код и могут получить доступ к аккаунту. Также включится движок и ранее включённые плагины. Продолжайте, только если доверяете каналу.</string>
-    <string name="RegramRecommendedNetworkError">Не удалось прочитать канал плагинов. Проверьте подключение и повторите попытку.</string>
-    <string name="RegramRecommendedEmpty">В последних 1000 публикациях нет поддерживаемых файлов плагинов.</string>
-    <string name="RegramRecommendedSafeMode">Сначала отключите безопасный режим плагинов.</string>
-    <string name="RegramRecommendedResult">Установлено: %1$d · Ошибок: %2$d</string>
     <string name="RegramRecentlyOnline">Недавно в сети</string>
     <string name="RegramNoRecentUsers">Нет пользователей в диалогах</string>
     <string name="RegramChannelPostAutoReadEnable">Авто-чтение постов канала в этом обсуждении</string>
@@ -52,6 +41,7 @@
     <string name="RegramCreditsArtDescription">Иллюстрация Иви</string>
     <string name="RegramCreators">Создатели</string>
     <string name="RegramCodeSources">Источники кода</string>
+    <string name="RegramBasedOnExtera">На основе exteraGram</string>
     <string name="RegramDonation">Поддержать re:gram</string>
     <string name="RegramDonationMir">Мир</string>
     <string name="RegramDonationVisa">Visa (только $)</string>
@@ -59,7 +49,6 @@
     <string name="RegramDesigner">Дизайнер</string>
     <string name="RegramCoder1">Кодер 1</string>
     <string name="RegramCoder2">Кодер 2</string>
-    <string name="RegramSmm">SMM</string>
     <string name="RegramUpstreamChannel">Канал проекта-основы</string>
     <string name="RegramUpstreamSource">Исходники проекта-основы</string>
 </resources>

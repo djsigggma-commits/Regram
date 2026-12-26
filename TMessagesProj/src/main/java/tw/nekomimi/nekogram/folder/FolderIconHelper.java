@@ -3,6 +3,8 @@ package tw.nekomimi.nekogram.folder;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.graphics.drawable.Drawable;
+
 import androidx.core.util.Pair;
 
 import org.telegram.messenger.MessagesController;
@@ -114,6 +116,31 @@ public class FolderIconHelper {
         return dp(28);
     }
 
+    public static void setTabIconBounds(Drawable icon, int size) {
+        if (icon == null) {
+            return;
+        }
+        int intrinsicWidth = icon.getIntrinsicWidth();
+        int intrinsicHeight = icon.getIntrinsicHeight();
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0) {
+            icon.setBounds(0, 0, size, size);
+            return;
+        }
+        int width;
+        int height;
+        if (intrinsicWidth <= size && intrinsicHeight <= size) {
+            width = intrinsicWidth;
+            height = intrinsicHeight;
+        } else {
+            float scale = Math.min((float) size / intrinsicWidth, (float) size / intrinsicHeight);
+            width = Math.max(1, Math.round(intrinsicWidth * scale));
+            height = Math.max(1, Math.round(intrinsicHeight * scale));
+        }
+        int left = (size - width) / 2;
+        int top = (size - height) / 2;
+        icon.setBounds(left, top, left + width, top + height);
+    }
+
     public static int getPadding() {
         if (NekoConfig.tabsTitleType.Int() == NekoXConfig.TITLE_TYPE_MIX) {
             return dp(3);
@@ -130,11 +157,12 @@ public class FolderIconHelper {
     }
 
     public static int getTotalIconWidth() {
-        int result = 0;
-        if (NekoConfig.tabsTitleType.Int() != NekoXConfig.TITLE_TYPE_TEXT) {
-            result = getIconWidth() + getPadding();
-        }
-        return result;
+        return getTotalIconWidth(NekoConfig.tabsTitleType.Int());
+    }
+
+    public static int getTotalIconWidth(int titleType) {
+        if (titleType == NekoXConfig.TITLE_TYPE_TEXT) return 0;
+        return getIconWidth() + (titleType == NekoXConfig.TITLE_TYPE_MIX ? dp(3) : 0);
     }
 
     public static float getTabPadding() {

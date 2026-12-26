@@ -44,7 +44,7 @@ public class RenderView extends TextureView {
     private DispatchQueue queue;
 
     private Painting painting;
-    private CanvasInternal internal;
+    private volatile CanvasInternal internal;
     private Input input;
     private ShapeInput shapeInput;
     private Bitmap bitmap;
@@ -57,7 +57,7 @@ public class RenderView extends TextureView {
     private int color;
     private Brush brush;
 
-    private boolean shuttingDown;
+    private volatile boolean shuttingDown;
 
     public boolean isColorPicker = false;
 
@@ -73,7 +73,7 @@ public class RenderView extends TextureView {
         setSurfaceTextureListener(new SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                if (surface == null || internal != null) {
+                if (shuttingDown || surface == null || internal != null) {
                     return;
                 }
                 internal = new CanvasInternal(surface, blurManager);
@@ -109,13 +109,17 @@ public class RenderView extends TextureView {
 
             @Override
             public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                input.cancel();
                 if (internal == null) {
                     return true;
                 }
                 if (!shuttingDown) {
+                    final CanvasInternal canvas = internal;
                     painting.onPause(() -> {
-                        internal.shutdown();
-                        internal = null;
+                        canvas.shutdown();
+                        if (internal == canvas) {
+                            internal = null;
+                        }
                     });
                 }
 
@@ -170,7 +174,7 @@ public class RenderView extends TextureView {
         if (event.getPointerCount() > 1) {
             return false;
         }
-        if (internal == null || !internal.initialized || !internal.ready) {
+        if (shuttingDown || internal == null || !internal.initialized || !internal.ready) {
             return true;
         }
         if (brush instanceof Brush.Shape) {
@@ -243,6 +247,9 @@ public class RenderView extends TextureView {
     }
 
     public void setBrush(Brush value) {
+        if (shuttingDown) {
+            return;
+        }
         if (brush instanceof Brush.Shape) {
             shapeInput.stop();
         }
@@ -313,21 +320,39 @@ public class RenderView extends TextureView {
     }
 
     public void shutdown() {
+        if (shuttingDown) {
+            return;
+        }
         shuttingDown = true;
+        input.cancel();
+        painting.onShutdown();
 
         if (internal != null) {
+            final CanvasInternal canvas = internal;
             performInContext(() -> {
                 painting.cleanResources(transformedBitmap);
-                internal.shutdown();
-                internal = null;
+                canvas.shutdown();
+                if (internal == canvas) {
+                    internal = null;
+                }
             });
+        } else {
+            // The GL context may already be gone, but owned CPU caches still need releasing.
+            painting.releaseBlurBitmap();
         }
 
         setVisibility(View.GONE);
     }
 
     public void clearAll() {
-        input.clear(() -> painting.setBrush(brush));
+        if (shuttingDown || internal == null || painting.isPaused()) {
+            return;
+        }
+        input.clear(() -> {
+            if (!shuttingDown && !painting.isPaused()) {
+                painting.setBrush(brush);
+            }
+        });
     }
 
     private class CanvasInternal extends DispatchQueue {
@@ -632,16 +657,16 @@ public class RenderView extends TextureView {
     }
 
     public void performInContext(final Runnable action) {
-        if (internal == null) {
+        final CanvasInternal canvas = internal;
+        if (canvas == null) {
             return;
         }
 
-        internal.postRunnable(() -> {
-            if (internal == null || !internal.initialized) {
+        canvas.postRunnable(() -> {
+            if (internal != canvas || !canvas.initialized || !canvas.setCurrentContext()) {
                 return;
             }
 
-            internal.setCurrentContext();
             action.run();
         });
     }

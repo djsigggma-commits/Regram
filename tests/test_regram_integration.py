@@ -30,20 +30,24 @@ class RegramIntegrationTests(unittest.TestCase):
         credits = (JAVA / "app/regram/ui/RegramCreditsActivity.java").read_text()
         root = (JAVA / "app/regram/settings/OpenExteraSettingsActivity.java").read_text()
         other = (JAVA / "app/regram/settings/RegramFeaturesActivity.java").read_text()
-        for name in ("@ihufe", "@lime_2612", "@atb_ptzhn", "@croweer",
-                     "@nagramxf", "@exteraless", "@inugram", "@exteragram", "@ayugram"):
+        creators = credits.split('String[] CREATORS = {', 1)[1].split('};', 1)[0]
+        roles = credits.split('int[] ROLES = {', 1)[1].split('};', 1)[0]
+        self.assertEqual(re.findall(r'"(@\w+)"', creators), ["@ihufe", "@lime_2612", "@atb_ptzhn"])
+        self.assertEqual(re.findall(r'R\.string\.(\w+)', roles), ["RegramDesigner", "RegramCoder1", "RegramCoder2"])
+        for name in ("@nagramxf", "@exteraless", "@inugram", "@exteragram", "@ayugram"):
             self.assertIn('"' + name + '"', credits)
         for name in ("WeexTech", "ChatGPT"):
             self.assertNotIn('"' + name + '"', credits)
         self.assertNotIn('addRow("regramCreatorsAndSources")', root)
         self.assertIn('creditsRow = addRow("regramCreatorsAndSources")', other)
         self.assertIn('presentFragment(new app.regram.ui.RegramCreditsActivity())', other)
-        self.assertIn('cell.setTextAndIcon(getString(R.string.RegramCreatorsAndSources), R.drawable.msg_groups, false)', other)
+        self.assertIn('cell.setCategory(getString(R.string.RegramCreatorsAndSources)', other)
+        self.assertIn('R.drawable.msg_groups', other)
         for language in ("values", "values-ru-rRU"):
             path = ROOT / "TMessagesProj/src/main/res" / language / "strings_regram.xml"
             names = {node.get("name") for node in ET.parse(path).getroot()}
             self.assertTrue({"RegramCreatorsAndSources", "RegramDesigner",
-                             "RegramCoder1", "RegramCoder2", "RegramSmm", "RegramCodeSources"} <= names)
+                             "RegramCoder1", "RegramCoder2", "RegramCodeSources"} <= names)
             self.assertFalse({"RegramOwner", "RegramCoder3"} & names)
         for path, text in branding.overlays().items():
             for node in ET.fromstring(text).findall("string"):
@@ -95,10 +99,10 @@ class RegramIntegrationTests(unittest.TestCase):
         config = (JAVA / "tw/nekomimi/nekogram/NekoConfig.java").read_text()
         options = re.findall(r'ConfigItem (regram\w+) = addConfig\("(Regram\w+)", configTypeBool, false\)', config)
         # Native visual controls have their own policy/UI tests (array-backed settings).
-        native_visual = {"regramMonoColor", "regramMonoGradient", "regramAllLeft", "regramAllLeftPrivate", "regramMentionAvatars", "regramPlayerColor", "regramQuickTheme", "regramQuickHideNavigationBackdrop"}
-        # The call-audio toggle has a dedicated screen and executable device-routing
-        # contract in test_bluetooth_media_calls.py, not the legacy ten-port UI shape.
-        separately_tested = native_visual | {"regramHdBluetoothCalls"}
+        native_visual = {"regramMonoColor", "regramMonoGradient", "regramAllLeft", "regramAllLeftPrivate", "regramMentionAvatars", "regramQuickTheme", "regramQuickHideNavigationBackdrop"}
+        # These have their own settings screens, covered by test_bluetooth_media_calls.py
+        # and test_floating_toolbar.py rather than the legacy ten-port UI shape.
+        separately_tested = native_visual | {"regramHdBluetoothCalls", "regramRoundedDialogCards", "regramFloatingToolbar"}
         options = [(field, key) for field, key in options if field not in separately_tested]
         self.assertEqual(len(options), 10)
         destinations = {
@@ -412,8 +416,8 @@ class RegramIntegrationTests(unittest.TestCase):
                 "if (position == NO_POSITION)",
             ),
             "org/telegram/tgnet/NativeByteBuffer.java": (
-                "private static final int MAX_POOLED_WRAPPERS = 64;",
-                "if (queue.size() < MAX_POOLED_WRAPPERS)",
+                "NativeByteBuffer result = new NativeByteBuffer(0, true);",
+                "address = 0;\n            buffer = null;\n        }\n        native_reuse(addr);",
             ),
             "org/telegram/ui/Components/EditCoverButton.java": (
                 "if (frame == null) {\n                AndroidUtilities.runOnUIThread(() -> setImage((Bitmap) null));",

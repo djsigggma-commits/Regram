@@ -2,12 +2,14 @@ package app.regram.pillstack.pills;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -17,6 +19,7 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -31,6 +34,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.LaunchActivity;
 
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -43,9 +47,15 @@ import app.regram.pillstack.PillType;
 public class CachePill extends BasePill implements PillStackEvents.Listener {
 
     private static final AtomicLong lastKnownCacheSize = new AtomicLong(-1);
+    private static final long RECOUNT_INTERVAL = 30 * 60 * 1000L;
+    private static final long STORED_SIZE_MAX_AGE = 6 * 60 * 60 * 1000L;
     private static float lastKnownProgress = -1f;
 
-    private final AtomicBoolean calculating = new AtomicBoolean(false);
+    private static final AtomicBoolean calculating = new AtomicBoolean(false);
+    private static final ArrayList<CachePill> waitingPills = new ArrayList<>();
+    private static final long CALCULATION_TIMEOUT = 60 * 1000L;
+    private static long calculationStartedAt;
+    private static int calculationGeneration;
     private final LinearLayout layout;
     private final ImageView iconView;
     private final AnimatedTextView textView;
@@ -184,23 +194,93 @@ public class CachePill extends BasePill implements PillStackEvents.Listener {
     @Override
     public void onUpdateData(boolean force) {
         boolean never = lastKnownCacheSize.get() == -1;
-        if (!(force || never || isRefreshDue()) || !calculating.compareAndSet(false, true)) {
+        if (!(force || never || isRefreshDue())) {
             return;
         }
-        if (force || never) {
-            CacheControlActivity.resetCalculatedTotalSIze();
+        if (!waitingPills.contains(this)) {
+            waitingPills.add(this);
         }
+        if (calculating.get() && SystemClock.elapsedRealtime() - calculationStartedAt < CALCULATION_TIMEOUT) {
+            startLoading();
+            return;
+        }
+        calculating.set(true);
+        calculationStartedAt = SystemClock.elapsedRealtime();
+        final int generation = ++calculationGeneration;
+        if (!force && !never) {
+            Long cached = CacheControlActivity.getCalculatedTotalSize(RECOUNT_INTERVAL);
+            if (cached != null) {
+                applyCacheSize(cached, generation);
+                return;
+            }
+        }
+        if (!force && never) {
+            SharedPreferences preferences = getStoredSizePreferences();
+            long storedSize = preferences.getLong("size", -1);
+            long storedAge = System.currentTimeMillis() - preferences.getLong("time", 0);
+            if (storedSize >= 0 && storedAge >= 0 && storedAge < STORED_SIZE_MAX_AGE) {
+                applyCacheSize(storedSize, generation);
+                return;
+            }
+        }
+        CacheControlActivity.resetCalculatedTotalSIze();
         startLoading();
-        ImageLoader.getInstance().checkMediaPaths(() ->
-                CacheControlActivity.calculateTotalSize(cacheSize -> {
-                    lastKnownCacheSize.set(cacheSize);
-                    CacheControlActivity.getDeviceTotalSize((totalSize, freeSize) -> {
-                        float progress = totalSize > 0 ? (totalSize - freeSize) / (float) totalSize : 0f;
-                        lastKnownProgress = progress;
-                        calculating.set(false);
-                        setData(cacheSize, progress, true);
-                    });
-                }));
+        if (force || never) {
+            ImageLoader.getInstance().checkMediaPaths(() ->
+                    CacheControlActivity.calculateTotalSize(cacheSize -> applyCalculatedCacheSize(cacheSize, generation)));
+        } else {
+            CacheControlActivity.calculateTotalSize(cacheSize -> applyCalculatedCacheSize(cacheSize, generation));
+        }
+    }
+
+    public static void invalidateStoredSize() {
+        lastKnownCacheSize.set(-1);
+        getStoredSizePreferences().edit().clear().apply();
+        calculationGeneration++;
+        if (!calculating.getAndSet(false)) {
+            return;
+        }
+        for (CachePill pill : waitingPills) {
+            if (pill.isAttachedToWindow()) {
+                pill.onUpdateData(true);
+                return;
+            }
+        }
+    }
+
+    private static SharedPreferences getStoredSizePreferences() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("pillstack_cache", Context.MODE_PRIVATE);
+    }
+
+    private static void applyCalculatedCacheSize(long cacheSize, int generation) {
+        if (generation != calculationGeneration || !calculating.get()) {
+            return;
+        }
+        getStoredSizePreferences().edit().putLong("size", cacheSize).putLong("time", System.currentTimeMillis()).apply();
+        applyCacheSize(cacheSize, generation);
+    }
+
+    private static void applyCacheSize(long cacheSize, int generation) {
+        if (generation != calculationGeneration || !calculating.get()) {
+            return;
+        }
+        lastKnownCacheSize.set(cacheSize);
+        CacheControlActivity.getDeviceTotalSize((totalSize, freeSize) -> {
+            if (generation != calculationGeneration || !calculating.compareAndSet(true, false)) {
+                return;
+            }
+            float progress = totalSize > 0 ? (totalSize - freeSize) / (float) totalSize : 0f;
+            lastKnownProgress = progress;
+            deliverData(cacheSize, progress);
+        });
+    }
+
+    private static void deliverData(long cacheSize, float progress) {
+        ArrayList<CachePill> pills = new ArrayList<>(waitingPills);
+        waitingPills.clear();
+        for (CachePill pill : pills) {
+            pill.setData(cacheSize, progress, true);
+        }
     }
 
     private void setData(long cacheSize, float progress, boolean animated) {

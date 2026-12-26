@@ -1,0 +1,33 @@
+{
+  "feature": "latency",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginControlActivity.java",
+      "before_sha256": "f75dd0a725ad1c2c09410651dec01b331042efcb2d042b9bda39476d5fb693b4",
+      "sha256": "1f689d73ae89e34614fb36cfe00e25f820735ba7c5d8f93e2dbc3227eb74d3e8"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsProxy.java",
+      "before_sha256": "119e653092374ef950ea967cc43d3e1d8851378001e685e91ff20c96a8e0a7e3",
+      "sha256": "e4c13b448169cf56b8d3c6c4a2baa9967800a90038e2799f1259bbcac40e4f1b"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/TgWsSettingsActivity.java",
+      "before_sha256": "005c45c6b018707ecff6b32d5536f0dff083516d62f2b7338d2ed7bbc88a873c",
+      "sha256": "0fe7689108fe37a51a76ad0a2840ad18cadbb7b4db1cc4612718285a2834b3e8"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_tgws.xml",
+      "before_sha256": "359d995172598c369854bee6d290311332de8315b05006d317ec681c17dc585b",
+      "sha256": "d059894e39e571b866713cd2c142c63748f27955a8a5f7ba4270725a6aaa2942"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_tgws.xml",
+      "before_sha256": "a46adbe990064cfadecfd723cd310824ee142a5ac3913d650d0dd425e09f00e5",
+      "sha256": "ec5f5cc7e12ef253e89ce8efe0f94855dcb4827116805a987495ea562c519477"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/settings/TgWsLatencyDialog.java": "f7379b8aeb169cde84b5ecf52d01dccaeee0b469b87a5657f669d36fe6230ded"
+  }
+}

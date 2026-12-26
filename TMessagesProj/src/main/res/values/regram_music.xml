@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramMusicTitle">Music</string>
+    <string name="RegramMusicShowTab">Show Music tab</string>
+    <string name="RegramMusicSearchHint">Songs and artists</string>
+    <string name="RegramMusicLiked">Liked songs</string>
+    <string name="RegramMusicLikedInfo">Tap a song’s heart to add it here. Downloaded songs play even when you’re offline.</string>
+    <string name="RegramMusicRecent">Recently played</string>
+    <string name="RegramMusicAll">All</string>
+    <string name="RegramMusicPlaylists">Playlists</string>
+    <string name="RegramMusicNewPlaylist">New playlist</string>
+    <string name="RegramMusicPlaylistName">Name</string>
+    <string name="RegramMusicRenamePlaylist">Rename playlist</string>
+    <string name="RegramMusicDeletePlaylist">Delete playlist</string>
+    <string name="RegramMusicDeletePlaylistInfo">Delete this playlist? Songs and offline downloads will not be deleted.</string>
+    <string name="RegramMusicAddToPlaylist">Add to playlist</string>
+    <string name="RegramMusicRemoveFromPlaylist">Remove from playlist</string>
+    <string name="RegramMusicMoveUp">Move up</string>
+    <string name="RegramMusicMoveDown">Move down</string>
+    <string name="RegramMusicForYou">For you</string>
+    <string name="RegramMusicRecommendationsInfo">Suggestions from your chat library, based on the artists you like and listen to.</string>
+    <string name="RegramMusicRefresh">Refresh</string>
+    <string name="RegramMusicFromChats">From your chats</string>
+    <string name="RegramMusicCollectionEmpty">No songs yet. Play music or add songs using the song menu.</string>
+    <string name="RegramMusicChatsEmpty">Music from your Telegram chats will appear here. Refresh or search for a song.</string>
+    <string name="RegramMusicPlayAll">Play all</string>
+    <string name="RegramMusicOpenPlayer">Open player</string>
+    <string name="RegramMusicPlaybackFailed">Could not start playback. Download the song or try again.</string>
+    <string name="RegramMusicLike">Like song</string>
+    <string name="RegramMusicUnlike">Unlike song</string>
+    <string name="RegramMusicDownload">Download for offline listening</string>
+    <string name="RegramMusicRemoveDownload">Remove offline download</string>
+    <string name="RegramMusicOffline">Offline</string>
+    <string name="RegramMusicDownloading">Downloading…</string>
+    <string name="RegramMusicDownloadFailed">Could not save the song offline. Check your connection and free space, then retry from the song menu.</string>
+    <string name="RegramMusicStorageError">Could not update the music library. Check free space and try again.</string>
+    <string name="RegramMusicProtected">This chat does not allow saving music.</string>
+    <string name="RegramMusicShowInChat">Show in chat</string>
+    <string name="RegramMusicRetry">Could not load songs. Tap to retry</string>
+    <string name="RegramMusicLoadMore">Load more songs</string>
+    <string name="RegramMusicTelegram">re:gram</string>
+    <string name="RegramMusicSearchInfo">Search your chats, SoundCloud, YouTube Music and Bandcamp</string>
+    <string name="RegramMusicOnlineNetwork">Music service request failed. Check your connection and tap to retry.</string>
+    <string name="RegramMusicOnlineBlocked">The service blocked this request or requires sign-in. Try another track or source.</string>
+    <string name="RegramMusicOnlineUnavailable">This track is unavailable or the service did not provide playable audio. Try another track or source.</string>
+    <string name="RegramMusicOpenBrowser">Open source in browser</string>
+    <string name="RegramMusicNoResults">No songs found</string>
+    <string name="RegramMusicEnd">All matching songs loaded</string>
+    <plurals name="RegramMusicTrackCount">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+</resources>

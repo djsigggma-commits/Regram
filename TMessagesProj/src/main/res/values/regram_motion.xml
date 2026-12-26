@@ -1,0 +1,12 @@
+<resources>
+    <string name="OEChatsMessageSwipes">Message swipes</string>
+    <string name="RegramSwipeOff">No action</string>
+    <string name="RegramSwipeDistance">Swipe distance</string>
+    <string name="RegramSwipeHint">Swipe left on a message. The action depends on who sent it, even with AllLeft on. A shorter distance takes less movement. Tap Apply to save.</string>
+    <string name="OEChatsBubbleEditor">Bubble editor</string>
+    <string name="RegramRadiusIn">Incoming corners</string>
+    <string name="RegramRadiusOut">Outgoing corners</string>
+    <string name="RegramRadiusJoined">Grouped corners</string>
+    <string name="RegramRadiusAuto">Automatic</string>
+    <string name="RegramRadiusHint">Automatic follows the quick theme or Telegram. Grouped corners never exceed the main radius. These overrides apply to all chats, separately from appearance profiles.</string>
+</resources>

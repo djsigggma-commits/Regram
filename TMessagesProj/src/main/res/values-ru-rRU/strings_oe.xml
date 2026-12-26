@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="OpenExteraInfo">Настройте клиент под себя</string>
+    <string name="OpenExteraInfo">Тонкая настройка Telegram</string>
 
 
-    <string name="OpenExteraChats">Чаты</string>
+    <string name="OpenExteraChats">Чаты и медиа</string>
     <string name="AddCommaAfterMention">Запятая после упоминания</string>
 
 
     <string name="OpenExteraCategories">Категории</string>
-    <string name="OpenExteraGeneral">Основные</string>
-    <string name="OpenExteraAppearance">Внешний вид</string>
-    <string name="OpenExteraOther">Ещё</string>
+    <string name="OpenExteraGeneral">Общие</string>
+    <string name="OpenExteraAppearance">Оформление</string>
+    <string name="OpenExteraPrivacy">Приватность и AyuMoments</string>
+    <string name="OpenExteraAiAndTranslate">ИИ и перевод</string>
+    <string name="OpenExteraOther">Данные и диагностика</string>
 
     <string name="OpenExteraLinks">Ссылки</string>
     <string name="OpenExteraSource">Исходный код</string>
@@ -48,7 +50,9 @@
     <string name="ProxyDisableOnMobileData">Мобильный интернет</string>
     <string name="MainTabsHideCallsSettings">Скрыть вкладку «Звонки»</string>
     <string name="MainTabsHideProfile">Скрыть вкладку профиля</string>
+    <string name="MainTabsHidePlugins">Скрыть вкладку «Плагины»</string>
     <string name="OEBotWebViewUpdate">Обновить WebView</string>
+    <string name="OEBotWebViewInitFailed">Не удалось запустить WebView. Попробуйте перезапустить приложение.\n\n%1$s\n%2$s</string>
     <string name="OEProfilerStart">Запустить профайлер</string>
     <string name="OEProfilerStop">Остановить профайлер и отправить отчёт</string>
     <string name="OEProfilerStarted">Профайлер запущен. Пользуйтесь приложением как обычно, потом остановите его здесь же.</string>
@@ -67,4 +71,5 @@
     <string name="OEProfileJoinDateUnknown">Дата вступления недоступна</string>
     <string name="AppIconsSelect">Выбрать</string>
     <string name="AppIconsKeep">Оставить эту</string>
+    <string name="EditAndForward">Изменить и переслать</string>
 </resources>

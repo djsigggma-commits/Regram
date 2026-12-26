@@ -158,7 +158,7 @@ class View {
  protected void onWindowVisibilityChanged(int visibility){}
  protected void onDetachedFromWindow(){}
 }
-class Paint {static final int ANTI_ALIAS_FLAG=1;Paint(int flags){}void setColor(int c){}}
+class Paint {static final int ANTI_ALIAS_FLAG=1;int color;Paint(int flags){}void setColor(int c){color=c;}int getColor(){return color;}}
 class RectF {void set(float a,float b,float c,float d){}}
 class Canvas {int bars;void drawRoundRect(RectF r,float x,float y,Paint p){bars++;}}
 class SystemClock {static long time=100;static long elapsedRealtime(){return time+=16;}}

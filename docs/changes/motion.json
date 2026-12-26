@@ -1,0 +1,38 @@
+{
+  "feature": "motion",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/OpenExteraChatsActivity.java",
+      "before_sha256": "1605cd942fcbcaad7bc4b999ab4ac66117d72f1b8c139ef784286ead4e15f5fb",
+      "sha256": "d2e1a3da9102bdde1b6db5c96c351e0e7af3acaf09ac3fdd2e70472611a71649"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/QuickThemeActivity.java",
+      "before_sha256": "7f79d7c2414253a6e5c418d6a11406aff28612fa500b3db6a5471576d0c7e423",
+      "sha256": "e342d87d4791072e949171898c2bad1d77699c29ce2982489bc7393819e41aa2"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java",
+      "before_sha256": "30d24af7abb4cfeff2c1e1fed079d3870e8a2e4a7cdba22af7a0eb943eb60737",
+      "sha256": "ee399ab3d74d15d14b323f2b8cff36664aa6a270e9dd6bb8ecb72d3985141b03"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java",
+      "before_sha256": "710a9d921d632b97b2697ae4261f1cc21997aad7f13b68cbb39eea6dc7e5b583",
+      "sha256": "c8e36e0b23deb489295aa23aea6e9a51e6832d595d0d63b64a780a7fb937485c"
+    },
+    {
+      "path": "TMessagesProj/src/main/kotlin/app/regram/chats/ChatsConfig.kt",
+      "before_sha256": "c10480a3b5c987cc61e42019334f9ee0776ba22d35c1c05a9de99cff43c6483e",
+      "sha256": "2fb364c268201619bfcc6c6c7151b38df8482e4e52cf053254ddaa384caa9bb9"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/appearance/BubbleShape.java": "a4b188b2de462ff6a8373bd2765bf10389af36bbdca531aa5f646a1d26d9576e",
+    "TMessagesProj/src/main/java/app/regram/chats/MessageSwipe.java": "3750b6854ba2b7c58c763c581a97417ebad799e0452869b79e54eced32c2181b",
+    "TMessagesProj/src/main/java/app/regram/settings/MessageSwipesActivity.java": "f45020f8143789641cc353fa1c213da612a52d8a160b05391a3bdc68aacbee18",
+    "TMessagesProj/src/main/java/app/regram/settings/BubbleEditorActivity.java": "8b777dfb40a6eaf82ed61c10200237f43857355a0d3e1c3bbb364310f5101f0f",
+    "TMessagesProj/src/main/res/values/regram_motion.xml": "4c8576e45664905977d2f33a081bd90b0792cbff9d15d43139f336bc3ddd096e",
+    "TMessagesProj/src/main/res/values-ru/regram_motion.xml": "ceb09d9cf476cfead24d5655ce64da0dc03935b09731ddf5c90a44047be2a032"
+  }
+}

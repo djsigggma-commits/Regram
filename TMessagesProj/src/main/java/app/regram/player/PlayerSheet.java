@@ -58,6 +58,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.audioinfo.AudioInfo;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AudioPlayerAlert;
@@ -73,6 +74,7 @@ import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 
 import app.regram.appearance.AppearanceConfig;
+import app.regram.music.MusicLibrary;
 
 public class PlayerSheet extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
@@ -126,6 +128,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private final boolean previewMode;
     private FrameLayout editorPanel;
     private PlayerStyleEditor styleEditor;
+    private PlayerQueueSheet queueSheet;
     private final GradientDrawable editorBackground = new GradientDrawable();
     private final GradientDrawable editorDoneBackground = new GradientDrawable();
     private TextView editorTitle;
@@ -143,6 +146,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private ValueAnimator spinAnimator;
     private Bitmap backdrop;
     private String backdropKey;
+    private String backdropPendingKey;
+    private int backdropGeneration;
     private LinearGradient backgroundGradient;
     private int backgroundGradientKey;
     private final Paint backdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -203,6 +208,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private ValueAnimator lyricsAnimator;
     private String lyricsKey;
     private Lyrics fileLyrics;
+    private Lyrics shownLyrics;
+    private int lyricsGeneration;
+    private AlertDialog lyricsSourceDialog;
     private boolean seeking;
     private float seekProgress;
     private Boolean lightBars;
@@ -443,6 +451,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 if (state == LyricsView.STATE_OFFER) {
                     AppearanceConfig.lrclibAllowed.setConfigBool(true);
                 }
+                if (current != null) OnlineLyrics.retry(query(current), lyricsProvider());
                 fetchLyrics();
             }
 
@@ -458,7 +467,12 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         sourceView = new TextView(context);
         sourceView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         sourceView.setSingleLine(true);
-        lyricsPanel.addView(sourceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 16, 0, 8, 0, 0));
+        sourceView.setEllipsize(TextUtils.TruncateAt.END);
+        sourceView.setGravity(Gravity.CENTER_VERTICAL);
+        sourceView.setText(getString(R.string.OEPlayerLyricsSource));
+        sourceView.setContentDescription(getString(R.string.OEPlayerLyricsSource));
+        sourceView.setOnClickListener(v -> showLyricsSources());
+        lyricsPanel.addView(sourceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, 0, 4, 0, 0));
         layout.addView(lyricsPanel);
 
         seekBar = new WavySeekBar(context);
@@ -544,6 +558,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         lyricsButton.setText(getString(R.string.OEPlayerLyrics));
         lyricsButton.setRadius(dp(8), false);
         lyricsButton.setOnClickListener(v -> setLyricsMode(!lyricsMode, true));
+        lyricsButton.setOnLongClickListener(v -> {
+            showLyricsSources();
+            return true;
+        });
         group.addView(lyricsButton, LayoutHelper.createLinear(0, 52, 1f, 4, 0, 4, 0));
         queueButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.QUEUE, 20));
         queueButton.setText(getString(R.string.OEPlayerQueue));
@@ -607,6 +625,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         nc.addObserver(this, NotificationCenter.fileLoaded);
         nc.addObserver(this, NotificationCenter.audioInfoLoaded);
         nc.addObserver(this, NotificationCenter.musicIdsLoaded);
+        nc.addObserver(this, NotificationCenter.musicLibraryUpdated);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.messagePlayingSpeedChanged);
         applySystemBars(true);
         if (miniSource != null && startAnimationRunnable != null) {
@@ -742,6 +761,19 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (miniSource != null) {
             miniSource.setTransitionHidden(false);
         }
+        detach();
+        cancelBackAnimator();
+        if (morphAnimator != null) {
+            morphAnimator.removeAllListeners();
+            morphAnimator.cancel();
+            morphAnimator = null;
+        }
+        cover.animate().cancel();
+        bubble.animate().cancel();
+        backdropGeneration++;
+        backdropPendingKey = null;
+        dropBackdrop();
+        coverScrim.releaseExtension();
         super.dismissInternal();
     }
 
@@ -1116,6 +1148,11 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         detached = true;
+        lyricsGeneration++;
+        if (lyricsSourceDialog != null) {
+            lyricsSourceDialog.dismiss();
+            lyricsSourceDialog = null;
+        }
         if (instance == this) {
             instance = null;
         }
@@ -1127,6 +1164,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         nc.removeObserver(this, NotificationCenter.fileLoaded);
         nc.removeObserver(this, NotificationCenter.audioInfoLoaded);
         nc.removeObserver(this, NotificationCenter.musicIdsLoaded);
+        nc.removeObserver(this, NotificationCenter.musicLibraryUpdated);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.messagePlayingSpeedChanged);
         if (colorAnimator != null) {
             colorAnimator.cancel();
@@ -1134,6 +1172,19 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (spinAnimator != null) {
             spinAnimator.cancel();
             spinAnimator = null;
+        }
+        if (lyricsAnimator != null) {
+            lyricsAnimator.cancel();
+            lyricsAnimator = null;
+        }
+        if (editorAnimator != null) {
+            editorAnimator.cancel();
+            editorAnimator = null;
+        }
+        if (queueSheet != null) {
+            PlayerQueueSheet sheet = queueSheet;
+            queueSheet = null;
+            sheet.dismiss();
         }
     }
 
@@ -1184,8 +1235,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                     loadLyrics();
                 }
             }
-        } else if (id == NotificationCenter.musicIdsLoaded) {
+        } else if (id == NotificationCenter.musicIdsLoaded || id == NotificationCenter.musicLibraryUpdated) {
             updateLike(true);
+            updateHeader();
         } else if (id == NotificationCenter.messagePlayingSpeedChanged) {
             updateSpeed();
         }
@@ -1216,6 +1268,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 animateColors(PlayerColors.fromSeed(fallbackSeed, dark), animated);
             }
             updateBackdrop();
+            lyricsGeneration++;
+            shownLyrics = null;
             lyricsKey = null;
             if (lyricsMode) {
                 loadLyrics();
@@ -1246,7 +1300,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         MessagesController.SavedMusicList saved = MediaController.getInstance().currentSavedMusicList;
-        if (saved != null) {
+        if (MediaController.getInstance().isMusicLibraryPlaylist()) {
+            headerLabel.setText(getString(R.string.RegramMusicTitle));
+            headerTitle.setText(getString(R.string.RegramMusicPlaylists));
+        } else if (saved != null) {
             headerLabel.setText(getString(R.string.OEPlayerFromProfile));
             headerTitle.setText(DialogObject.getShortName(saved.currentAccount, saved.dialogId));
         } else if (MediaController.getInstance().currentPlaylistIsGlobalSearch()) {
@@ -1265,33 +1322,62 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
     private void updateLike(boolean animated) {
         MessageObject mo = current;
-        boolean visible = PlayerStyle.showLike() && mo != null && mo.getDocument() != null && !PlayerActions.noForwards(mo);
+        boolean fromLibrary = MediaController.getInstance().isMusicLibraryPlaylist();
+        boolean visible = PlayerStyle.showLike() && mo != null && mo.getDocument() != null && (fromLibrary || !PlayerActions.noForwards(mo));
         likeButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         titleSpacer.setVisibility(visible && PlayerStyle.titleCentered() ? View.VISIBLE : View.GONE);
         if (!visible) {
             return;
         }
-        boolean saved = PlayerActions.isSavedToProfile(mo);
+        boolean saved;
+        if (fromLibrary) {
+            MusicLibrary library = MusicLibrary.getInstance(mo.currentAccount);
+            saved = library.isLiked(library.resolve(mo));
+        } else saved = PlayerActions.isSavedToProfile(mo);
         likeButton.setActive(saved, animated);
         likeButton.setRadius(dp(saved ? 14 : 24), animated);
         heartIcon.setFillStroke(saved);
-        likeButton.setContentDescription(getString(saved ? R.string.ProfilePlaylistRemoveFromProfile : R.string.AudioSaveToMyProfile));
+        likeButton.setContentDescription(getString(fromLibrary ? (saved ? R.string.RegramMusicUnlike : R.string.RegramMusicLike)
+                : (saved ? R.string.ProfilePlaylistRemoveFromProfile : R.string.AudioSaveToMyProfile)));
     }
 
     private void toggleProfile() {
         MessageObject mo = current;
-        if (mo == null || PlayerActions.isProfileSavePending(mo)) {
+        if (mo != null && MediaController.getInstance().isMusicLibraryPlaylist()) {
+            MusicLibrary library = MusicLibrary.getInstance(mo.currentAccount);
+            library.toggleLike(library.resolve(mo));
             return;
         }
-        boolean save = !PlayerActions.isSavedToProfile(mo);
-        likeButton.setActive(save, true);
-        likeButton.setRadius(dp(save ? 14 : 24), true);
-        heartIcon.setFillStroke(save);
+        if (mo != null) {
+            setSavedToProfile(mo, !PlayerActions.isSavedToProfile(mo));
+        }
+    }
+
+    private void setSavedToProfile(MessageObject mo, boolean save) {
+        if (mo.getDocument() == null || PlayerActions.noForwards(mo) || PlayerActions.isProfileSavePending(mo)) {
+            return;
+        }
+        // In library playlists the heart represents a local like, not profile music.
+        if (mo == current && !MediaController.getInstance().isMusicLibraryPlaylist()) {
+            likeButton.setActive(save, true);
+            likeButton.setRadius(dp(save ? 14 : 24), true);
+            heartIcon.setFillStroke(save);
+        }
+        if (save && app.regram.music.MusicOnline.isExternal(mo)) {
+            BulletinFactory.of(root, colors.provider(resourcesProvider)).createSimpleBulletin(
+                    R.raw.saved_messages, getString(R.string.RegramMusicProfileUploading)).show();
+        }
         PlayerActions.saveToProfile(mo, save, error -> {
             Theme.ResourcesProvider rp = colors.provider(resourcesProvider);
             if (error != null) {
                 updateLike(true);
-                BulletinFactory.of(root, rp).showForError(error);
+                if (error.text != null && error.text.startsWith("REGRAM_MUSIC_")) {
+                    int message = "REGRAM_MUSIC_DOWNLOAD_FAILED".equals(error.text) ? R.string.RegramMusicProfileDownloadFailed
+                            : "REGRAM_MUSIC_TIMEOUT".equals(error.text) ? R.string.RegramMusicProfileTimeout
+                            : "REGRAM_MUSIC_ACCOUNT_CHANGED".equals(error.text) ? R.string.RegramMusicProfileAccountChanged
+                            : R.string.RegramMusicProfileSaveFailed;
+                    BulletinFactory.of(root, rp).createErrorBulletin(getString(message)).show();
+                } else BulletinFactory.of(root, rp).showForError(error);
                 return;
             }
             MessagesController.SavedMusicList list = MediaController.getInstance().currentSavedMusicList;
@@ -1540,6 +1626,42 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         return mo == null ? 0 : (long) (mo.audioProgress * mo.getDuration() * 1000);
     }
 
+    private OnlineLyrics.Provider lyricsProvider() {
+        AppearanceConfig.ensureLoaded();
+        return OnlineLyrics.Provider.fromId(AppearanceConfig.lyricsProvider.Int());
+    }
+
+    private boolean isCurrentLyricsRequest(String key, int generation) {
+        return !detached && !closing && generation == lyricsGeneration && TextUtils.equals(key, currentKey);
+    }
+
+    private void showLyricsSources() {
+        if (current == null || detached || closing) return;
+        if (lyricsSourceDialog != null) lyricsSourceDialog.dismiss();
+        OnlineLyrics.Provider selected = lyricsProvider();
+        OnlineLyrics.Provider[] providers = OnlineLyrics.Provider.values();
+        CharSequence[] labels = new CharSequence[providers.length];
+        for (int i = 0; i < providers.length; i++) {
+            String label = providers[i] == OnlineLyrics.Provider.AUTO
+                    ? getString(R.string.OEPlayerLyricsAutomatic) : providers[i].label;
+            labels[i] = providers[i] == selected ? "✓  " + label : label;
+        }
+        String source = shownLyrics == null ? getString(R.string.OEPlayerLyricsNoSource)
+                : shownLyrics.source == Lyrics.SOURCE_FILE ? getString(R.string.OEPlayerSourcePlainFile) : shownLyrics.provider;
+        lyricsSourceDialog = new AlertDialog.Builder(getContext(), colors.provider(resourcesProvider))
+                .setTitle(getString(R.string.OEPlayerLyricsSource))
+                .setSubtitle(LocaleController.formatString(R.string.OEPlayerLyricsCurrentSource, source))
+                .setItems(labels, (dialog, which) -> {
+                    if (detached || closing) return;
+                    AppearanceConfig.lyricsProvider.setConfigInt(providers[which].ordinal());
+                    lyricsKey = null;
+                    if (!lyricsMode) setLyricsMode(true, true);
+                    else loadLyrics();
+                })
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .show();
+    }
+
     private void loadLyrics() {
         MessageObject mo = current;
         if (mo == null) {
@@ -1550,8 +1672,12 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         lyricsKey = key;
+        int generation = ++lyricsGeneration;
+        OnlineLyrics.Provider provider = lyricsProvider();
+        shownLyrics = null;
+        sourceView.setText(getString(R.string.OEPlayerLyricsSource));
         fileLyrics = null;
-        if (PlayerArt.isPlaying(mo)) {
+        if (provider == OnlineLyrics.Provider.AUTO && PlayerArt.isPlaying(mo)) {
             AudioInfo info = MediaController.getInstance().getAudioInfo();
             Lyrics embedded = info != null ? Lyrics.parse(info.getLyrics(), Lyrics.SOURCE_FILE) : null;
             if (embedded != null) {
@@ -1566,21 +1692,21 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (!q.valid()) {
             if (fileLyrics == null) {
                 lyricsView.showState(LyricsView.STATE_NOT_FOUND);
-                sourceView.setText(null);
+                sourceView.setText(getString(R.string.OEPlayerLyricsSource));
             }
             return;
         }
-        Lyrics cached = OnlineLyrics.cached(q);
+        Lyrics cached = OnlineLyrics.cached(q, provider);
         if (cached != null && replacesFileLyrics(cached)) {
             showLyrics(cached);
             return;
         }
         if (fileLyrics == null) {
             lyricsView.showState(LyricsView.STATE_LOADING);
-            sourceView.setText(null);
+            sourceView.setText(getString(R.string.OEPlayerLyricsSource));
         }
-        OnlineLyrics.loadCached(q, (lyrics, status) -> {
-            if (!TextUtils.equals(key, currentKey)) {
+        OnlineLyrics.loadCached(q, provider, (lyrics, status) -> {
+            if (detached || isDismissed() || !isCurrentLyricsRequest(key, generation)) {
                 return;
             }
             if (lyrics != null && replacesFileLyrics(lyrics)) {
@@ -1603,8 +1729,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         String key = currentKey;
+        int generation = ++lyricsGeneration;
+        OnlineLyrics.Provider provider = lyricsProvider();
         OnlineLyrics.Query q = query(mo);
-        if (!q.valid() || OnlineLyrics.knownMissing(q)) {
+        if (!q.valid() || OnlineLyrics.knownMissing(q, provider)) {
             if (fileLyrics == null) {
                 lyricsView.showState(LyricsView.STATE_NOT_FOUND);
             }
@@ -1612,10 +1740,11 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
         if (fileLyrics == null) {
             lyricsView.showState(LyricsView.STATE_LOADING);
-            sourceView.setText(null);
+            shownLyrics = null;
+            sourceView.setText(getString(R.string.OEPlayerLyricsSource));
         }
-        OnlineLyrics.fetch(q, (lyrics, status) -> {
-            if (!TextUtils.equals(key, currentKey)) {
+        OnlineLyrics.fetch(q, provider, (lyrics, status) -> {
+            if (detached || isDismissed() || !isCurrentLyricsRequest(key, generation)) {
                 return;
             }
             if (lyrics != null && replacesFileLyrics(lyrics)) {
@@ -1627,6 +1756,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private void showLyrics(Lyrics lyrics) {
+        shownLyrics = lyrics;
         if (lyrics.instrumental) {
             lyricsView.showState(LyricsView.STATE_INSTRUMENTAL);
             sourceView.setText(lyrics.provider);
@@ -1641,7 +1771,22 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private void openQueue() {
-        new PlayerQueueSheet(getContext(), colors, resourcesProvider).show();
+        PlayerQueueSheet sheet = new PlayerQueueSheet(getContext(), colors, resourcesProvider);
+        sheet.setOnHideListener(d -> {
+            if (queueSheet == sheet) {
+                queueSheet = null;
+                updateQueueButton(true);
+            }
+        });
+        queueSheet = sheet;
+        sheet.show();
+        updateQueueButton(true);
+    }
+
+    private void updateQueueButton(boolean animated) {
+        boolean active = queueSheet != null;
+        queueButton.setActive(active, animated);
+        queueButton.setRadius(lyricsRadius(active), dp(26), animated);
     }
 
     private void openClassic() {
@@ -1659,14 +1804,18 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         boolean noForwards = PlayerActions.noForwards(mo);
         Theme.ResourcesProvider rp = colors.provider(resourcesProvider);
         ItemOptions o = ItemOptions.makeOptions(container, rp, anchor, true);
-        if (!noForwards) {
+        // ProfileMusicUpload converts external audio to a real Telegram document first.
+        final boolean savedToProfile = PlayerActions.isSavedToProfile(mo);
+        o.addIf(mo.getDocument() != null && !noForwards, R.drawable.left_status_profile,
+                getString(savedToProfile ? R.string.ProfilePlaylistRemoveFromProfile : R.string.AudioAddToProfile), () -> {
+            o.dismiss();
+            setSavedToProfile(mo, !savedToProfile);
+        });
+        // Forwarding still requires an existing Telegram document, never a synthetic id.
+        if (!noForwards && !app.regram.music.MusicOnline.isExternal(mo)) {
             ItemOptions sub = o.makeSwipeback();
             sub.add(R.drawable.ic_ab_back, getString(R.string.Back), o::closeSwipeback);
             sub.addGap();
-            sub.addIf(!PlayerActions.isSavedToProfile(mo), R.drawable.left_status_profile, getString(R.string.AudioSaveToMyProfile), () -> {
-                o.dismiss();
-                toggleProfile();
-            });
             sub.add(R.drawable.msg_saved, getString(R.string.AudioSaveToSavedMessages), () -> {
                 o.dismiss();
                 PlayerActions.forwardTo(activity, mo, UserConfig.getInstance(mo.currentAccount).getClientUserId());
@@ -1695,6 +1844,18 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         o.add(R.drawable.msg_shareout, getString(R.string.ShareFile), () -> {
             o.dismiss();
             PlayerActions.share(activity, mo);
+        });
+        o.add(R.drawable.msg_photo_text_framed3, getString(R.string.OEPlayerLyricsSource), () -> {
+            o.dismiss();
+            showLyricsSources();
+        });
+        o.add(R.drawable.msg_settings_old, getString(R.string.RegramMusicSound), () -> {
+            o.dismiss();
+            MusicSoundDialog.show(activity, rp);
+        });
+        o.add(R.drawable.photo_timer, SleepTimer.label(mo.currentAccount), () -> {
+            o.dismiss();
+            SleepTimer.show(activity, mo.currentAccount);
         });
         ItemOptions order = o.makeSwipeback();
         order.add(R.drawable.ic_ab_back, getString(R.string.Back), o::closeSwipeback);
@@ -1879,6 +2040,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         smallArtist.setTextColor(c.onSurfaceVariant);
         likeButton.setColors(0, c.onSurfaceVariant, c.primaryContainer, c.onPrimaryContainer);
         lyricsView.setColors(c);
+        if (queueSheet != null) {
+            queueSheet.setColors(c);
+        }
         sourceView.setTextColor(c.onSurfaceVariant);
         seekBar.setColors(c.primary, c.secondaryContainer);
         timeNow.setTextColor(c.onSurfaceVariant);
@@ -2189,7 +2353,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         lyricsButton.setContentDescription(getString(R.string.OEPlayerLyrics));
         queueButton.setContentDescription(getString(R.string.OEPlayerQueue));
         speedButton.setRadius(dp(26), dp(islandActions ? 26 : 8), false);
-        queueButton.setRadius(dp(islandActions ? 26 : 8), dp(26), false);
+        queueButton.setRadius(lyricsRadius(queueSheet != null), dp(26), false);
         lyricsButton.setRadius(lyricsRadius(lyricsMode), false);
         updateSpeed();
         bindActionColors(colors);
@@ -2216,7 +2380,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         speedButton.setColors(background, c.onSurface, background, c.onSurface);
         speedButton.setBadgeColors(c.primary, c.onPrimary);
         lyricsButton.setColors(background, c.onSurface, c.primary, c.onPrimary);
-        queueButton.setColors(background, c.onSurface, background, c.onSurface);
+        queueButton.setColors(background, c.onSurface, c.primary, c.onPrimary);
     }
 
     private void updateSpin() {
@@ -2245,8 +2409,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private void updateBackdrop() {
         boolean need = coverStyle != PlayerStyle.COVER_FULL && PlayerStyle.background() == PlayerStyle.BACKGROUND_BLUR;
         if (!need) {
-            backdrop = null;
-            backdropKey = null;
+            backdropGeneration++;
+            backdropPendingKey = null;
+            dropBackdrop();
             layout.invalidate();
             return;
         }
@@ -2256,29 +2421,66 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
         String key = currentKey + (source != null ? ":" + source.getWidth() + "x" + source.getHeight() : "");
         if (source == null) {
-            backdrop = null;
-            backdropKey = null;
+            backdropGeneration++;
+            backdropPendingKey = null;
+            dropBackdrop();
             layout.invalidate();
             return;
         }
         if (TextUtils.equals(key, backdropKey) && backdrop != null) {
             return;
         }
+        if (TextUtils.equals(key, backdropPendingKey)) {
+            return;
+        }
         Bitmap small = PlayerColors.sample(source);
         if (small == null) {
             return;
         }
-        Bitmap blurred = small.isMutable() ? small : small.copy(Bitmap.Config.ARGB_8888, true);
-        if (blurred == null) {
-            return;
+        backdropPendingKey = key;
+        final int generation = ++backdropGeneration;
+        Utilities.globalQueue.postRunnable(() -> {
+            Bitmap blurred = null;
+            try {
+                blurred = small.isMutable() ? small : small.copy(Bitmap.Config.ARGB_8888, true);
+                if (blurred != small) {
+                    small.recycle();
+                }
+                if (blurred != null) {
+                    Utilities.stackBlurBitmap(blurred, Math.max(8, Math.min(blurred.getWidth(), blurred.getHeight()) / 6));
+                }
+            } catch (Throwable ignore) {
+            }
+            final Bitmap result = blurred;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation != backdropGeneration || detached) {
+                    if (result != null) {
+                        result.recycle();
+                    }
+                    return;
+                }
+                backdropPendingKey = null;
+                if (result == null) {
+                    return;
+                }
+                Bitmap old = backdrop;
+                backdrop = result;
+                backdropKey = key;
+                if (old != null && old != result && !old.isRecycled()) {
+                    old.recycle();
+                }
+                layout.invalidate();
+            });
+        });
+    }
+
+    private void dropBackdrop() {
+        Bitmap old = backdrop;
+        backdrop = null;
+        backdropKey = null;
+        if (old != null && !old.isRecycled()) {
+            old.recycle();
         }
-        try {
-            Utilities.stackBlurBitmap(blurred, Math.max(8, Math.min(blurred.getWidth(), blurred.getHeight()) / 6));
-        } catch (Throwable ignore) {
-        }
-        backdrop = blurred;
-        backdropKey = key;
-        layout.invalidate();
     }
 
     private void drawBackdrop(Canvas canvas, int width, int height) {
@@ -2333,6 +2535,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         private Bitmap extension;
         private Bitmap extensionSource;
         private int extensionKey;
+        private Bitmap pendingExtensionSource;
+        private int pendingExtensionKey;
+        private int extensionGeneration;
         private int extensionFadeRows;
         private LinearGradient shade;
         private int shadeKey;
@@ -2402,19 +2607,53 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             if (extension != null && source == extensionSource && key == extensionKey) {
                 return true;
             }
-            Bitmap built = buildExtension(source, w, h, below);
-            if (built == null) {
-                return false;
+            if (source != pendingExtensionSource || key != pendingExtensionKey) {
+                pendingExtensionSource = source;
+                pendingExtensionKey = key;
+                final int generation = ++extensionGeneration;
+                final int[] rows = new int[1];
+                Utilities.globalQueue.postRunnable(() -> {
+                    Bitmap built = buildExtension(source, w, h, below, rows);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (generation != extensionGeneration || detached) {
+                            if (built != null) {
+                                built.recycle();
+                            }
+                            return;
+                        }
+                        if (built == null) {
+                            return;
+                        }
+                        Bitmap old = extension;
+                        extension = built;
+                        extensionSource = source;
+                        extensionKey = key;
+                        extensionFadeRows = rows[0];
+                        if (old != null && old != built && !old.isRecycled()) {
+                            old.recycle();
+                        }
+                        invalidate();
+                        layout.invalidate();
+                    });
+                });
             }
-            extension = built;
-            extensionSource = source;
-            extensionKey = key;
-            return true;
+            return false;
         }
 
-        private Bitmap buildExtension(Bitmap source, int w, int h, int below) {
+        void releaseExtension() {
+            extensionGeneration++;
+            pendingExtensionSource = null;
+            extensionSource = null;
+            Bitmap old = extension;
+            extension = null;
+            if (old != null && !old.isRecycled()) {
+                old.recycle();
+            }
+        }
+
+        private Bitmap buildExtension(Bitmap source, int w, int h, int below, int[] rows) {
+            Bitmap src = source;
             try {
-                Bitmap src = source;
                 if (Build.VERSION.SDK_INT >= 26 && src.getConfig() == Bitmap.Config.HARDWARE) {
                     src = src.copy(Bitmap.Config.ARGB_8888, false);
                     if (src == null) {
@@ -2450,10 +2689,14 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 mask.setShader(new LinearGradient(0, 0, 0, fadeRows, 0, 0xff000000, Shader.TileMode.CLAMP));
                 mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                 c.drawRect(0, 0, width, fadeRows, mask);
-                extensionFadeRows = fadeRows;
+                rows[0] = fadeRows;
                 return out;
             } catch (Throwable e) {
                 return null;
+            } finally {
+                if (src != null && src != source) {
+                    src.recycle();
+                }
             }
         }
 

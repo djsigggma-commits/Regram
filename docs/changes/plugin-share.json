@@ -1,0 +1,9 @@
+{
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsActivity.java",
+      "before_sha256": "aff6a8389d5b9c2455ac7c4e287b4ae828fa9a9b7fe34507ea9f247898e2b61e",
+      "sha256": "407efbad7cf6100e0d390e6470def3dc30ba9db28e6e66bdcdfffb1c39f20a29"
+    }
+  ]
+}

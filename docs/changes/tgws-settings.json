@@ -1,0 +1,48 @@
+{
+  "previous_tree_sha256": "69b4b0bf7f448770e08058009c9036e53bb04e70cfe5462b36a6822ad7edfee3",
+  "adapted": [
+    "tg-ws-proxy.go",
+    "routing.go",
+    "mtproto_ws_route.go"
+  ],
+  "new_go_files": [
+    "regram_mtpool.go",
+    "regram_mtpool_test.go"
+  ],
+  "embedded_tree_sha256": "dbf8014925edb27bc18a08ff4ce21544e74531f028672751b4e7f1029468e84c",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsPolicy.java",
+      "before_sha256": "da034d20f7ff66352db590bfa7204a31fbcac50ac207227f5bac9593fabf7b55",
+      "sha256": "33870563b2f6e3995bfe3d7f4ed5ae06d297087b511f1c1fcc57395d639abad5"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/proxy/TgWsProxy.java",
+      "before_sha256": "9f7de3d489915d8655c3715e3710040de1adbfd2a6ebd3e7d35b7da38cafec6f",
+      "sha256": "5e4d34426b11a3cbf88903ba6558dc42347ad8036c7cf995d6785b5840c7f82e"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/TgWsSettingsActivity.java",
+      "before_sha256": "340e8e64573c1641ab887ce44b33bac9f2b7ed288dc15ee569e740b91946991e",
+      "sha256": "c2ecdfc4d58e43c023c4e63a3495d9a7dfe70e304bfa148c3c78bd327f858abf"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_tgws.xml",
+      "before_sha256": "8868a197cf8a28e189b273e1486b990b0cef300b194da9583451f1a369626f4e",
+      "sha256": "09c1e52952b20a698c951feae600225e1dab515518c384696c121071524fd990"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_tgws.xml",
+      "before_sha256": "cc51689c84a26f7caf008d5dadacaad47b563874d366d033682fa88c6acb5c41",
+      "sha256": "72e9affb305a4959996d287096bb580aafa8b101117ba9ce8c0519f52e531d91"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java",
+      "before_sha256": "333f913dda2b6c1401a7904b562050897924535eac9488665b60d4b0ca4a3194",
+      "sha256": "be115755c91eea79be1f382a466cf936d9b3ae18f9b299f2f2a5004c7825c226"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/proxy/TgWsDiagnostics.java": "c5ac22396ceca448915d89f4f32576fc3c28fc8069f2682e187d03ad32228868"
+  }
+}

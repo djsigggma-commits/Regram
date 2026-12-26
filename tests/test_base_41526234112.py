@@ -25,13 +25,18 @@ def test_exact_actions_snapshot_and_pins():
     assert len(manifest["deletions"]) == 31
     restore = (ROOT / "tools/restore_submodules.sh").read_text()
     assert len(manifest["gitlinks"]) == 16
-    current = json.loads((ROOT / "docs/upstream/base-43392419710.json").read_text())
+    prior = json.loads((ROOT / "docs/upstream/base-43392419710.json").read_text())
+    current = json.loads((ROOT / "docs/upstream/base-47694994594.json").read_text())
     for path, sha in current["gitlinks"].items():
         assert sha in restore
         if (ROOT / path / ".git").exists():
             actual = subprocess.check_output(["git", "-C", str(ROOT / path), "rev-parse", "HEAD"], text=True).strip()
             assert actual == sha, path
-    removed = {item["path"] for item in current["deletions"]}
+    restored = {item["path"] for item in current["delta"]}
+    removed = {item["path"] for item in prior["deletions"] if item["path"] not in restored}
+    removed.update(item["path"] for item in current["deletions"])
+    from base_13ffa83 import deleted_paths
+    removed.update(deleted_paths)
     for item in manifest["delta"]:
         if item["path"] in removed:
             continue

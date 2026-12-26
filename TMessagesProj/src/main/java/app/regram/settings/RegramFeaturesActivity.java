@@ -4,30 +4,64 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.view.View;
-import androidx.recyclerview.widget.RecyclerView;
-import org.telegram.messenger.R;
-import org.telegram.ui.Cells.TextDetailSettingsCell;
-import org.telegram.ui.Cells.TextCell;
-import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
+import android.view.ViewGroup;
 
-/** Navigation only: each feature retains its existing settings and preference storage. */
+import androidx.core.view.ViewCompat;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.Components.RecyclerListView;
+
+import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
+import tw.nekomimi.nekogram.ui.cells.HeaderCell;
+
+/** Navigation only: feature preferences and shareable row keys belong to the destination screens. */
 public final class RegramFeaturesActivity extends BaseNekoSettingsActivity {
+    private static final int SEARCH = 1;
+    private static final int APPEARANCE = 0xFF9861CD, CONNECTION = 0xFF3986D4,
+            CAMERA = 0xFFDB7643, TOOLS = 0xFF239B85;
+    private int appearanceHeader, connectionHeader, cameraHeader, toolsHeader;
+    private int appearanceEnd, connectionEnd, cameraEnd, toolsEnd;
     private int nativeVisualRow, quickThemeRow, bluetoothCallsRow, dualCameraRow, roundVideoZoomRow;
-    private int termuxRow, documentViewerRow, spenRow, webSocketRow, creditsRow, fontsRow;
+    private int bypassRow, termuxRow, documentViewerRow, spenRow, creditsRow, fontsRow;
 
     @Override protected void updateRows() {
         super.updateRows();
+        appearanceHeader = addRow();
         nativeVisualRow = addRow("nativeVisual", "OEAppearanceNativeVisual");
         quickThemeRow = addRow("quickTheme", "RegramQuickTheme");
+        fontsRow = addRow("regram_fonts", "RegramFontsTitle");
+        appearanceEnd = addRow();
+
+        connectionHeader = addRow();
+        bypassRow = addRow("tgWsProxy", "TgWsTitle");
         bluetoothCallsRow = addRow("RegramHdBluetoothCalls", "RegramHdBluetoothCallsTitle");
+        connectionEnd = addRow();
+
+        cameraHeader = addRow();
         dualCameraRow = addRow("rounddual_available", "RegramDualCameraTitle");
         roundVideoZoomRow = addRow("zoomSlider", "RegramRoundVideoZoomTitle");
-        fontsRow = addRow("regram_fonts", "RegramFontsTitle");
-        termuxRow = addRow("regramTermuxBridge", "RegramTermuxTitle");
+        cameraEnd = addRow();
+
+        toolsHeader = addRow();
         documentViewerRow = addRow("regramDocumentViewer", "RegramDocTitle");
         spenRow = addRow("regramSPen", "RegramSPenTitle");
-        webSocketRow = addRow("regramWebSocket", "RegramWsTitle");
+        termuxRow = addRow("regramTermuxBridge", "RegramTermuxTitle");
+        toolsEnd = addRow();
         creditsRow = addRow("regramCreatorsAndSources");
+    }
+
+    @Override public ActionBar createActionBar(Context context) {
+        ActionBar bar = super.createActionBar(context);
+        bar.createMenu().addItem(SEARCH, R.drawable.ic_ab_search_solar).setContentDescription(getString(R.string.Search));
+        bar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override public void onItemClick(int id) {
+                if (id == SEARCH) showSettingsSearchDialog();
+                else if (id == -1) finishFragment();
+            }
+        });
+        return bar;
     }
 
     @Override protected String getActionBarTitle() { return getString(R.string.RegramFeatures); }
@@ -40,25 +74,24 @@ public final class RegramFeaturesActivity extends BaseNekoSettingsActivity {
     @Override protected void onItemClick(View view, int position, float x, float y) {
         if (position == nativeVisualRow) {
             presentFragment(new NativeVisualSettingsActivity());
-
         } else if (position == quickThemeRow) {
             presentFragment(new QuickThemeActivity());
+        } else if (position == fontsRow) {
+            presentFragment(new FontsSettingsActivity());
+        } else if (position == bypassRow) {
+            presentFragment(new TgWsSettingsActivity());
         } else if (position == bluetoothCallsRow) {
             presentFragment(new BluetoothCallAudioSettingsActivity());
         } else if (position == dualCameraRow) {
             presentFragment(new DualCameraSettingsActivity());
         } else if (position == roundVideoZoomRow) {
             presentFragment(new RoundVideoZoomSettingsActivity());
-        } else if (position == fontsRow) {
-            presentFragment(new FontsSettingsActivity());
-        } else if (position == termuxRow) {
-            presentFragment(new TermuxBridgeActivity());
         } else if (position == documentViewerRow) {
             presentFragment(new NativeDocumentSettingsActivity());
         } else if (position == spenRow) {
             presentFragment(new NativeSPenSettingsActivity());
-        } else if (position == webSocketRow) {
-            presentFragment(new TelegramWebSocketSettingsActivity());
+        } else if (position == termuxRow) {
+            presentFragment(new TermuxBridgeActivity());
         } else if (position == creditsRow) {
             presentFragment(new app.regram.ui.RegramCreditsActivity());
         }
@@ -66,46 +99,52 @@ public final class RegramFeaturesActivity extends BaseNekoSettingsActivity {
 
     private final class ListAdapter extends BaseListAdapter {
         ListAdapter(Context context) { super(context); }
+
         @Override public int getItemViewType(int position) {
-            return position == termuxRow || position == documentViewerRow || position == spenRow || position == webSocketRow || position == creditsRow
-                    ? TYPE_TEXT : TYPE_DETAIL_SETTINGS;
+            if (position == appearanceHeader || position == connectionHeader || position == cameraHeader || position == toolsHeader) return TYPE_HEADER;
+            if (position == appearanceEnd || position == connectionEnd || position == cameraEnd || position == toolsEnd) return TYPE_SHADOW;
+            return TYPE_TEXT;
         }
+
+        @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
+            if (type != TYPE_TEXT) return super.onCreateViewHolder(parent, type);
+            SettingsCategoryCell cell = new SettingsCategoryCell(mContext, getResourceProvider(), true);
+            cell.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return new RecyclerListView.Holder(cell);
+        }
+
         @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position, boolean partial) {
-            if (getItemViewType(position) == TYPE_TEXT) {
-                TextCell cell = (TextCell) holder.itemView;
-                if (position == termuxRow) {
-                    cell.setTextAndIcon(getString(R.string.RegramTermuxTitle), R.drawable.msg_settings, true);
-                } else if (position == documentViewerRow) {
-                    cell.setTextAndIcon(getString(R.string.RegramDocTitle), R.drawable.msg_filehq, true);
-                } else if (position == spenRow) {
-                    cell.setTextAndIcon(getString(R.string.RegramSPenTitle), R.drawable.msg_edit, true);
-                } else if (position == webSocketRow) {
-                    cell.setTextAndIcon(getString(R.string.RegramWsTitle), R.drawable.proxy_on_solar, true);
-                } else if (position == creditsRow) {
-                    cell.setTextAndIcon(getString(R.string.RegramCreatorsAndSources), R.drawable.msg_groups, false);
-                }
+            if (holder.getItemViewType() == TYPE_SHADOW) return;
+            if (holder.getItemViewType() == TYPE_HEADER) {
+                ViewCompat.setAccessibilityHeading(holder.itemView, true);
+                ((HeaderCell) holder.itemView).setText(getString(position == appearanceHeader ? R.string.RegramFeaturesAppearance
+                        : position == connectionHeader ? R.string.RegramFeaturesConnection
+                        : position == cameraHeader ? R.string.RegramFeaturesCamera : R.string.RegramFeaturesTools));
                 return;
             }
-            TextDetailSettingsCell cell = (TextDetailSettingsCell) holder.itemView;
+            SettingsCategoryCell cell = (SettingsCategoryCell) holder.itemView;
             if (position == nativeVisualRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.OEAppearanceNativeVisual),
-                        getString(R.string.OEAppearanceNativeVisualInfo), R.drawable.msg_theme, true);
-
+                cell.setCategory(getString(R.string.OEAppearanceNativeVisual), getString(R.string.RegramFeaturesVisualHint), R.drawable.msg_theme, APPEARANCE, true);
             } else if (position == quickThemeRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.RegramQuickTheme),
-                        getString(R.string.RegramQuickThemeSummary), R.drawable.msg_theme, true);
-            } else if (position == bluetoothCallsRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.RegramHdBluetoothCallsTitle),
-                        getString(R.string.RegramHdBluetoothCallsSummary), R.drawable.msg_call_bluetooth, true);
-            } else if (position == dualCameraRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.RegramDualCameraTitle),
-                        getString(R.string.RegramDualCameraSummary), R.drawable.msg_camera, true);
-            } else if (position == roundVideoZoomRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.RegramRoundVideoZoomTitle),
-                        getString(R.string.RegramRoundVideoZoomSummary), R.drawable.msg_camera, true);
+                cell.setCategory(getString(R.string.RegramQuickTheme), getString(R.string.RegramFeaturesThemeHint), R.drawable.msg_colors, APPEARANCE, true);
             } else if (position == fontsRow) {
-                cell.setTextAndValueAndIcon(getString(R.string.RegramFontsTitle),
-                        getString(R.string.RegramFontsSummary), R.drawable.msg_settings, true);
+                cell.setCategory(getString(R.string.RegramFontsTitle), getString(R.string.RegramFeaturesFontsHint), R.drawable.msg_text_outlined, APPEARANCE, false);
+            } else if (position == bypassRow) {
+                cell.setCategory(getString(R.string.TgWsTitle), getString(R.string.RegramFeaturesBypassHint), R.drawable.drawer_proxy_on, CONNECTION, true);
+            } else if (position == bluetoothCallsRow) {
+                cell.setCategory(getString(R.string.RegramHdBluetoothCallsTitle), getString(R.string.RegramFeaturesAudioHint), R.drawable.msg_call_bluetooth, CONNECTION, false);
+            } else if (position == dualCameraRow) {
+                cell.setCategory(getString(R.string.RegramDualCameraTitle), getString(R.string.RegramFeaturesDualHint), R.drawable.msg_camera, CAMERA, true);
+            } else if (position == roundVideoZoomRow) {
+                cell.setCategory(getString(R.string.RegramRoundVideoZoomTitle), getString(R.string.RegramFeaturesZoomHint), R.drawable.msg_zoomin, CAMERA, false);
+            } else if (position == documentViewerRow) {
+                cell.setCategory(getString(R.string.RegramDocTitle), getString(R.string.RegramFeaturesDocHint), R.drawable.msg_sendfile, TOOLS, true);
+            } else if (position == spenRow) {
+                cell.setCategory(getString(R.string.RegramSPenTitle), getString(R.string.RegramFeaturesPenHint), R.drawable.msg_edit, TOOLS, true);
+            } else if (position == termuxRow) {
+                cell.setCategory(getString(R.string.RegramTermuxTitle), getString(R.string.RegramFeaturesTermuxHint), R.drawable.iv_code, TOOLS, false);
+            } else if (position == creditsRow) {
+                cell.setCategory(getString(R.string.RegramCreatorsAndSources), getString(R.string.RegramFeaturesCreditsHint), R.drawable.msg_groups, 0xFF74859A, false);
             }
         }
     }

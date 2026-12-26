@@ -80,6 +80,8 @@ public class NekoConfig {
     public static ConfigItem useCustomEmoji = addConfig("useCustomEmoji", configTypeBool, false);
     public static ConfigItem repeatConfirm = addConfig("repeatConfirm", configTypeBool, true);
     public static ConfigItem disableInstantCamera = addConfig("DisableInstantCamera", configTypeBool, true);
+    public static ConfigItem saveCameraToGallery = addConfig("SaveCameraToGallery", configTypeBool, true);
+    public static ConfigItem cameraAspect = addConfig("CameraAspect", configTypeInt, 0);
     public static ConfigItem showSeconds = addConfig("showSeconds", configTypeBool, false);
 
     // From NekoConfig
@@ -135,6 +137,16 @@ public class NekoConfig {
     // re:gram ports. Reuse the existing persistence and settings backup machinery.
     public static ConfigItem regramHdBluetoothCalls = addConfig("RegramHdBluetoothCalls", configTypeBool, false);
     public static ConfigItem regramM3Sliders = addConfig("RegramM3Sliders", configTypeBool, false);
+    public static ConfigItem regramRoundedDialogCards = addConfig("RegramRoundedDialogCards", configTypeBool, false);
+    public static ConfigItem regramDialogCardRadius = addConfig("RegramDialogCardRadius", configTypeInt, 32);
+    public static ConfigItem regramFloatingToolbar = addConfig("RegramFloatingToolbar", configTypeBool, false);
+    public static ConfigItem regramToolbarShowFab = addConfig("RegramToolbarShowFab", configTypeBool, true);
+    public static ConfigItem regramToolbarHaptics = addConfig("RegramToolbarHaptics", configTypeBool, true);
+    public static ConfigItem regramToolbarPanelScale = addConfig("RegramToolbarPanelScale", configTypeInt, 97);
+    public static ConfigItem regramToolbarFabScale = addConfig("RegramToolbarFabScale", configTypeInt, 90);
+    public static ConfigItem regramToolbarRound = addConfig("RegramToolbarRound", configTypeInt, 100);
+    public static ConfigItem regramToolbarFabAction = addConfig("RegramToolbarFabAction", configTypeInt, 0);
+    public static ConfigItem regramToolbarFabShape = addConfig("RegramToolbarFabShape", configTypeInt, 0);
     public static ConfigItem regramDisableBrowserCollapse = addConfig("RegramDisableBrowserCollapse", configTypeBool, false);
     public static ConfigItem regramSortAlbumsBySize = addConfig("RegramSortAlbumsBySize", configTypeBool, false);
     public static ConfigItem regramKeepPeerSearch = addConfig("RegramKeepPeerSearch", configTypeBool, false);
@@ -182,9 +194,6 @@ public class NekoConfig {
     public static ConfigItem regramMentionSize = addConfig("RegramMentionSize", configTypeInt, 1);
     public static ConfigItem regramMentionChats = addConfig("RegramMentionChats", configTypeBool, true);
     public static ConfigItem regramMentionBots = addConfig("RegramMentionBots", configTypeBool, true);
-    public static ConfigItem regramPlayerColor = addConfig("RegramPlayerColor", configTypeBool, false);
-    public static ConfigItem regramPlayerColorPreset = addConfig("RegramPlayerColorPreset", configTypeInt, 2);
-    public static ConfigItem regramPlayerColorHex = addConfig("RegramPlayerColorHex", configTypeString, "#E91E63");
 
     public static ConfigItem translationProvider = addConfig("translationProvider", configTypeInt, 1);
     public static ConfigItem translateToLang = addConfig("TransToLang", configTypeString, ""); // "" -> translate to current language (MessageTrans.kt & Translator.kt)
@@ -223,6 +232,7 @@ public class NekoConfig {
     public static ConfigItem disableChoosingSticker = addConfig("disableChoosingSticker", configTypeBool, false);
     public static ConfigItem hideGroupSticker = addConfig("hideGroupSticker", configTypeBool, false);
     public static ConfigItem rememberAllBackMessages = addConfig("rememberAllBackMessages", configTypeBool, false);
+    public static ConfigItem dontScrollOnSend = addConfig("dontScrollOnSend", configTypeBool, false);
     public static ConfigItem hideSendAsChannel = addConfig("hideSendAsChannel", configTypeBool, false);
     public static ConfigItem showSpoilersDirectly = addConfig("showSpoilersDirectly", configTypeBool, false);
 

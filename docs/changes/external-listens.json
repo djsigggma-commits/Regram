@@ -1,0 +1,11 @@
+{
+  "feature": "external-listens",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java",
+      "before_sha256": "661b412001d915695b2425b5f62e257c8777820344b71c33ae61b1ee020948aa",
+      "sha256": "95f93c0bf5c4008e4537ef38b2df422137c70e68e7ffbff08a4249ae67eed135"
+    }
+  ],
+  "added": {}
+}

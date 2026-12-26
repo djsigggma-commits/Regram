@@ -22,15 +22,79 @@ def test_pinned_actions_snapshot():
     assert (manifest["base_version"], manifest["base_version_code"], manifest["api_layer"]) == ("13.2.2", 7303, 233)
     assert len(manifest["delta"]) == 1147
     assert len(manifest["deletions"]) == 55
+    # Keep the original import manifest intact. Follow-ups are covered by
+    # test_back_gesture_rendering.py, test_custom_profile_compat.py, test_floating_toolbar.py,
+    # test_music_library.py, test_player_artwork_delivery.py, test_regram_versioning.py,
+    # test_lyrics_sources.py and test_spring_navigation.py.
+    # Explicit paths only: do not exempt entire packages or rewrite the upstream hashes.
+    follow_up_patches = {
+        "gradle.properties",
+        "TMessagesProj/build.gradle",
+        "TMessagesProj/proguard-rules.pro",
+        f"{JAVA.relative_to(ROOT)}/tw/nekomimi/nekogram/helpers/SettingsHelper.java",
+        *(f"{JAVA.relative_to(ROOT)}/app/regram/{path}" for path in (
+            "settings/OpenExteraAppearanceActivity.java",
+            "player/AudioFileCover.java",
+            "player/PlayerArtwork.java",
+            "player/PlayerArt.java",  # Native online-track cover URLs, test_music_online.py.
+            "player/LyricsView.java",  # Updated online-search consent, test_lyrics_sources.py.
+            "player/OnlineLyrics.java",  # Provider selection and isolated caches, test_lyrics_sources.py.
+        )),
+        *(f"{JAVA.relative_to(ROOT)}/org/telegram/{path}" for path in (
+            "messenger/MediaController.java",
+            "messenger/NotificationCenter.java",
+            "ui/ActionBar/ActionBarLayout.java",
+            "ui/Components/glass/GlassTabView.java",
+            "ui/SettingsActivity.java",
+            "ui/Cells/DialogCell.java",
+            "ui/DialogsActivity.java",
+            "ui/MainTabsActivity.java",
+            "ui/ProfileActivity.java",
+            "ui/StatisticActivity.java",
+            "utils/glass/BaseFragmentSimpleGlass.java",
+            "utils/glass/source/GlassSourceColor.java",
+            "utils/glass/source/GlassSourceRenderNode.java",
+        )),
+    }
+    restored_shims = {
+        f"{JAVA.relative_to(ROOT)}/org/telegram/ui/Components/blur3/source/BlurredBackgroundSource{suffix}.java"
+        for suffix in ("", "Color", "RenderNode")
+    }
+    # The next import covers its explicit changed paths with fresh checksums.
+    current = json.loads(text("docs/upstream/base-46301415876.json"))
+    advanced = {item["path"] for item in current["delta"]}
+    latest = json.loads(text("docs/upstream/base-47694994594.json"))
+    advanced.update(item["path"] for item in latest["delta"])
+    removal = json.loads(text("docs/changes/removed-features.json"))
+    advanced.update(item["path"] for item in removal["modified"])
+    removed = {item["path"] for item in latest["deletions"]}
+    from base_13ffa83 import updated_paths, deleted_paths
+    advanced.update(updated_paths)
+    removed.update(deleted_paths)
+    features = [item for name in ('features-links', 'actions', 'looks', 'motion', 'history', 'templates', 'sound', 'external-listens')
+                for item in json.loads(text(f'docs/changes/{name}.json'))['modified']]
     for item in manifest["delta"]:
+        if item["path"] in removed:
+            if not any(item["path"].startswith(pin + "/") for pin in latest["gitlinks"]):
+                assert not (ROOT / item["path"]).exists(), item["path"]
+            continue
         data = (ROOT / item["path"]).read_bytes()
-        assert hashlib.sha256(data).hexdigest() == item["applied_sha256"], item["path"]
+        if item["path"] not in follow_up_patches and item["path"] not in advanced:
+            digest = item['applied_sha256']
+            for patch in features:
+                if patch['path'] == item['path']:
+                    assert patch['before_sha256'] == digest
+                    digest = patch['sha256']
+            assert hashlib.sha256(data).hexdigest() == digest, item["path"]
         assert not re.search(rb"^<<<<<<< |^>>>>>>> ", data, re.M), item["path"]
     for item in manifest["deletions"]:
-        assert not (ROOT / item["path"]).exists(), item["path"]
+        assert (ROOT / item["path"]).exists() == (item["path"] in restored_shims or item["path"] in advanced), item["path"]
     assert len(manifest["gitlinks"]) == 18
     pins = dict(re.findall(r"^fetch_one\s+(\S+)\s+\S+\s+([0-9a-f]{40})", text("tools/restore_submodules.sh"), re.M))
-    assert pins == manifest["gitlinks"]
+    assert pins == latest["gitlinks"]
+    for path, sha in manifest["gitlinks"].items():
+        if path not in current["changed_gitlinks"] and path not in latest["changed_gitlinks"] and path not in latest["removed_gitlinks"]:
+            assert pins[path] == sha
     restore = text("tools/restore_submodules.sh")
     assert "submodule update --init --depth 1 --" in restore
     assert "packages/ios/Sources/CQuickJS/quickjs" in restore
@@ -80,12 +144,10 @@ def test_single_profile_title_keeps_local_badge_lifecycle():
 def test_new_and_local_native_transports_coexist():
     cmake = text("TMessagesProj/jni/CMakeLists.txt")
     assert "twidget" in cmake
-    transport = (JAVA / "org/telegram/tgnet/TelegramWebSocketTransport.java").read_text()
-    assert "createSocketPair()" in transport
-    assert "DEFAULT_CLOUDFLARE = true" in transport
-    assert "webSocket" in text("TMessagesProj/jni/tgnet/ConnectionSocket.cpp") or "WebSocket" in text("TMessagesProj/jni/tgnet/ConnectionSocket.cpp")
+    assert not (JAVA / "org/telegram/tgnet/TelegramWebSocketTransport.java").exists()
+    assert "openTelegramWebSocket" not in text("TMessagesProj/jni/tgnet/ConnectionSocket.cpp")
     native = text("TMessagesProj/jni/tgnet/ConnectionsManager.cpp")
-    assert "MAX_CAPTCHA_CHECKS = 5" in native
+    assert "#define MAX_CAPTCHA_CHECKS 5" in text("TMessagesProj/jni/tgnet/Defines.h")
     assert "isMessageIdTimeValid(messageId)" in native
     assert (JAVA / "org/telegram/utils/pip").is_dir()
     assert not (JAVA / "org/telegram/messenger/pip/PipSource.java").exists()

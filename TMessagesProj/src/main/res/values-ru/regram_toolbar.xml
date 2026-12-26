@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramToolbarSettings">Карточки чатов и плавающая панель</string>
+    <string name="RegramRoundedDialogCards">Скруглённые карточки чатов</string>
+    <string name="RegramRoundedDialogCardsInfo">Только фон: размеры и отступы строк не меняются.</string>
+    <string name="RegramDialogCardRadius">Скругление карточек</string>
+    <string name="RegramFloatingToolbar">Floating Toolbar</string>
+    <string name="RegramFloatingToolbarInfo">Заменяет текущую панель. При выключении вернётся прежний стиль. Режим «Скрыть» имеет приоритет.</string>
+    <string name="RegramToolbarShowFab">Показывать FAB</string>
+    <string name="RegramToolbarShowFabInfo">Показывает кнопку действия только на вкладке чатов.</string>
+    <string name="RegramToolbarHaptics">Виброотклик</string>
+    <string name="RegramToolbarHapticsInfo">Лёгкий отклик при переключении вкладок.</string>
+    <string name="RegramToolbarPreview">Предпросмотр</string>
+    <string name="RegramToolbarPanelScale">Размер панели</string>
+    <string name="RegramToolbarFabScale">Размер FAB</string>
+    <string name="RegramToolbarRound">Скругление панели</string>
+    <string name="RegramToolbarRoundInfo">100% — круглая панель, 0% — квадратная. Перезапуск не нужен.</string>
+    <string name="RegramToolbarFabAction">Действие FAB</string>
+    <string name="RegramToolbarNewChat">Новый чат</string>
+    <string name="RegramToolbarFabShape">Форма FAB</string>
+    <string name="RegramToolbarShapeInfo">Нажмите на форму, чтобы применить её к кнопке FAB.</string>
+</resources>

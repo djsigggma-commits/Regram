@@ -127,7 +127,7 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
                         cell.setText(AndroidUtilities.replaceArrows(
                             AndroidUtilities.replaceSingleTag(
                                 getString(R.string.DoubleTapPreviewRational) + "\n\n" + "**" + getString(R.string.DoubleTapAction) + " >**",
-                                () -> Browser.openUrl(getContext(), "https://t.me/nasettings/chat?r=DoubleTapIncoming")
+                                () -> Browser.openUrl(getContext(), tw.nekomimi.nekogram.helpers.SettingsHelper.settingsLink("chat", "doubleTapIncoming", null))
                             ), true
                         ));
                         view = cell;

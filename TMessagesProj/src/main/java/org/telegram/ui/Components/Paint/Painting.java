@@ -71,7 +71,8 @@ public class Painting {
     private int[] buffers = new int[1];
     private ByteBuffer dataBuffer;
 
-    private boolean paused;
+    private volatile boolean paused;
+    private volatile boolean disposed;
     private Slice backupSlice;
 
     private float[] projection;
@@ -1111,9 +1112,12 @@ public class Painting {
 
     private Paint imageBitmapPaint;
     public void setBrush(Brush value) {
+        if (disposed) {
+            return;
+        }
         brush = value;
 
-        if (value instanceof Brush.Blurer && imageBitmap != null && blurManager == null) {
+        if (value instanceof Brush.Blurer && imageBitmap != null && !imageBitmap.isRecycled() && blurManager == null) {
             int w = imageBitmap.getWidth(), h = imageBitmap.getHeight();
             if (imageBitmapRotation == 90 || imageBitmapRotation == 270 || imageBitmapRotation == -90) {
                 int pH = h;
@@ -1121,13 +1125,13 @@ public class Painting {
                 w = pH;
             }
             float SCALE = 8;
-            if (bluredBitmap == null) {
-                bluredBitmap = Bitmap.createBitmap((int) (w / SCALE), (int) (h / SCALE), Bitmap.Config.ARGB_8888);
+            if (bluredBitmap == null || bluredBitmap.isRecycled()) {
+                bluredBitmap = Bitmap.createBitmap(Math.max(1, (int) (w / SCALE)), Math.max(1, (int) (h / SCALE)), Bitmap.Config.ARGB_8888);
             }
             Canvas canvas = new Canvas(bluredBitmap);
             canvas.save();
             canvas.scale(1f / SCALE, 1f / SCALE);
-            if (imageBitmapPaint != null) {
+            if (imageBitmapPaint == null) {
                 imageBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             }
             canvas.save();
@@ -1180,6 +1184,21 @@ public class Painting {
         paused = false;
     }
 
+    public void onShutdown() {
+        // Set on the UI thread before GL cleanup, so late UI callbacks cannot rebuild brushes.
+        disposed = true;
+    }
+
+    void releaseBlurBitmap() {
+        // No GL calls: also safe after the surface/context has already disappeared.
+        bluredTexture = null;
+        Bitmap bitmap = bluredBitmap;
+        bluredBitmap = null;
+        if (bitmap != null && !bitmap.isRecycled()) {
+            bitmap.recycle();
+        }
+    }
+
     public void cleanResources(boolean recycle) {
         if (reusableFramebuffer != 0) {
             buffers[0] = reusableFramebuffer;
@@ -1218,10 +1237,21 @@ public class Painting {
         }
 
         if (bluredTexture != null) {
-            bluredTexture.cleanResources(true);
+            // A surface pause only drops the GL texture. Keep its CPU bitmap alive for resume.
+            bluredTexture.cleanResources(disposed);
+            if (disposed) {
+                bluredTexture = null;
+            }
+        }
+        if (disposed) {
+            releaseBlurBitmap();
         }
         if (originalBitmapTexture != null) {
-            originalBitmapTexture.cleanResources(true);
+            // imageBitmap belongs to the editor, not this texture wrapper.
+            originalBitmapTexture.cleanResources(false);
+            if (disposed) {
+                originalBitmapTexture = null;
+            }
         }
 
         if (shaders != null) {

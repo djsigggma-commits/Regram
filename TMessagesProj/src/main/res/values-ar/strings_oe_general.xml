@@ -100,7 +100,7 @@
     <string name="CloudConfigIncludeApiKeysDesc">تُرفع مفاتيح API لخدمات الذكاء الاصطناعي والترجمة إلى السحابة أيضًا.</string>
     <string name="OECloudTitle">السحابة</string>
     <string name="OECloudHeroTitle">الإعدادات في السحابة</string>
-    <string name="OECloudHeroText">احتفظ بإعدادات exteraless في Telegram واستعدها على أي جهاز مسجّل الدخول إلى هذا الحساب.</string>
+    <string name="OECloudHeroText">احتفظ بإعدادات re:gram في Telegram واستعدها على أي جهاز مسجّل الدخول إلى هذا الحساب.</string>
     <string name="OECloudStatus">الحالة</string>
     <string name="OECloudLocal">هذا الجهاز</string>
     <string name="OECloudRemote">السحابة</string>
@@ -173,5 +173,5 @@
     <string name="OEUpdaterAllReleases">جميع الإصدارات على GitHub</string>
     <string name="OELiteFollowSystemSaver">اتباع موفر البطارية في النظام</string>
     <string name="OELiteFollowSystemSaverInfo">يُفعَّل توفير الطاقة مع تفعيل موفر البطارية في النظام.</string>
-    <string name="OEUnknownSettingsOption">لا يوجد مثل هذا الخيار في إعدادات exteraless.</string>
+    <string name="OEUnknownSettingsOption">لا يوجد مثل هذا الخيار في إعدادات re:gram.</string>
 </resources>

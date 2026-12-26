@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -21,27 +22,37 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
+import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.PopupSwipeBackLayout;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import app.regram.plugins.Plugin;
 import app.regram.plugins.PluginInstallHelper;
+import app.regram.plugins.PluginSortMode;
+import app.regram.plugins.PluginsConstants;
 import app.regram.plugins.PluginsController;
 import app.regram.plugins.PythonPluginsEngine;
 import app.regram.plugins.PluginsWatchdog;
@@ -108,9 +119,10 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
     private static final int MENU_CLEAR_LOGS = 4;
     private static final int MENU_EXPORT_PLUGINS = 5;
     private static final int MENU_IMPORT_PLUGINS = 6;
+    private static final int MENU_INSTALL_FROM_FILE = 7;
+    private static final int MENU_TAB_SHORTCUTS = 8;
 
     private static final int ID_ENGINE_TOGGLE = -1;
-    private static final int ID_RECOMMENDED = -2;
 
     private static final int REQUEST_CODE_PICK_PLUGIN = 9781;
     private static final int REQUEST_CODE_IMPORT_PLUGINS = 9782;
@@ -119,7 +131,10 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
     private final List<Plugin> plugins = new ArrayList<>();
     private PluginsEmptyCell emptyCell;
     private String searchQuery;
-    private RecommendedPluginsInstaller recommendedInstaller;
+    private final Map<PluginSortMode, ActionBarMenuSubItem> sortItems = new EnumMap<>(PluginSortMode.class);
+    private ActionBarMenuSubItem reverseOrderItem;
+    private ActionBarMenuItem otherMenu;
+    private final Set<String> deletingPlugins = new HashSet<>();
 
     @Override
     public View createView(Context context) {
@@ -135,12 +150,16 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
                     finishFragment();
                 } else if (id == MENU_INFO) {
                     presentFragment(new PluginsInfoActivity());
+                } else if (id == MENU_TAB_SHORTCUTS) {
+                    presentFragment(new PluginsTabSettingsActivity());
                 } else if (id == MENU_EXPORT_LOGS) {
                     exportPluginLogs();
                 } else if (id == MENU_EXPORT_PLUGINS) {
                     exportPlugins();
                 } else if (id == MENU_IMPORT_PLUGINS) {
                     openImportPicker();
+                } else if (id == MENU_INSTALL_FROM_FILE) {
+                    openPluginPicker(PluginsActivity.this);
                 } else if (id == MENU_CLEAR_LOGS) {
                     app.regram.plugins.PluginLog.clear();
                     BulletinFactory.of(PluginsActivity.this)
@@ -169,12 +188,15 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
                                 });
         search.setSearchFieldHint(getString(R.string.Search));
         actionBar.createMenu().addItem(MENU_INFO, R.drawable.msg_info);
-        org.telegram.ui.ActionBar.ActionBarMenuItem other =
-                actionBar.createMenu().addItem(MENU_OTHER, R.drawable.ic_ab_other);
-        other.addSubItem(MENU_EXPORT_PLUGINS, R.drawable.msg_shareout, getString(R.string.PluginsExportAll));
-        other.addSubItem(MENU_IMPORT_PLUGINS, R.drawable.msg_download, getString(R.string.PluginsImportAll));
-        other.addSubItem(MENU_EXPORT_LOGS, R.drawable.msg_share, getString(R.string.PluginsExportLogs));
-        other.addSubItem(MENU_CLEAR_LOGS, R.drawable.msg_delete, getString(R.string.PluginsClearLogs));
+        otherMenu = actionBar.createMenu().addItem(MENU_OTHER, R.drawable.ic_ab_other);
+        otherMenu.addSubItem(MENU_INSTALL_FROM_FILE, R.drawable.msg_add, getString(R.string.PluginsInstallFromFile));
+        addSortSubmenu(otherMenu);
+        otherMenu.addSubItem(MENU_TAB_SHORTCUTS, R.drawable.msg_settings, getString(R.string.RegramPluginsTabMenu));
+        otherMenu.addSubItem(MENU_EXPORT_PLUGINS, R.drawable.msg_shareout, getString(R.string.PluginsExportAll));
+        otherMenu.addSubItem(MENU_IMPORT_PLUGINS, R.drawable.msg_download, getString(R.string.PluginsImportAll));
+        otherMenu.addSubItem(MENU_EXPORT_LOGS, R.drawable.msg_share, getString(R.string.PluginsExportLogs));
+        otherMenu.addSubItem(MENU_CLEAR_LOGS, R.drawable.msg_delete, getString(R.string.PluginsClearLogs));
+        updateDevMenuItems();
 
         FrameLayout contentView = new FrameLayout(context);
         contentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
@@ -210,7 +232,12 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         PluginsController controller = PluginsController.getInstance();
         if (rescan && controller.isEngineEnabled()) {
             // Движок стартует асинхронно; rescan сам выйдет, если он ещё не поднялся.
-            controller.rescanPlugins();
+            controller.rescanPlugins(() -> {
+                if (!isFinished && fragmentView != null) {
+                    refreshPlugins(false);
+                    updateRows();
+                }
+            });
         }
         plugins.clear();
         plugins.addAll(controller.getPluginsSnapshot());
@@ -220,6 +247,7 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
                 pinnedIds.add(plugin.id);
             }
         }
+        final Comparator<Plugin> order = controller.getSortMode().comparator(plugins, controller.isSortReversed());
         plugins.sort((a, b) -> {
             // Закреплённые — наверх: список плагинов растёт, и нужные иначе
             // тонут среди остальных по алфавиту.
@@ -228,8 +256,60 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
             if (pinnedA != pinnedB) {
                 return pinnedA ? -1 : 1;
             }
-            return String.CASE_INSENSITIVE_ORDER.compare(a.getDisplayName(), b.getDisplayName());
+            return order.compare(a, b);
         });
+    }
+
+    private void addSortSubmenu(ActionBarMenuItem menu) {
+        final PopupSwipeBackLayout swipeBack = menu.getPopupLayout().getSwipeBack();
+        final ActionBarPopupWindow.ActionBarPopupWindowLayout sortLayout =
+                new ActionBarPopupWindow.ActionBarPopupWindowLayout(menu.getContext(), 0, getResourceProvider());
+        sortLayout.setFitItems(true);
+        ActionBarMenuItem.addItem(sortLayout, R.drawable.msg_arrow_back, getString(R.string.Back), false, getResourceProvider())
+                .setOnClickListener(view -> swipeBack.closeForeground());
+        ActionBarMenuItem.addColoredGap(sortLayout, getResourceProvider());
+        for (PluginSortMode mode : PluginSortMode.values()) {
+            sortItems.put(mode, addSortAction(menu, sortLayout, mode.titleRes, () -> selectSortMode(mode)));
+        }
+        ActionBarMenuItem.addColoredGap(sortLayout, getResourceProvider());
+        reverseOrderItem = addSortAction(menu, sortLayout, R.string.ReverseOrder, this::toggleSortReversed);
+        updateSortChecks();
+        menu.addSwipeBackItem(R.drawable.msg_contacts_name, null, getString(R.string.PluginsSort), sortLayout);
+    }
+
+    private ActionBarMenuSubItem addSortAction(ActionBarMenuItem menu, ActionBarPopupWindow.ActionBarPopupWindowLayout layout, int titleRes, Runnable action) {
+        final ActionBarMenuSubItem item = ActionBarMenuItem.addItem(layout, 0, getString(titleRes), true, getResourceProvider());
+        item.setOnClickListener(view -> {
+            action.run();
+            menu.closeSubMenu();
+        });
+        return item;
+    }
+
+    private void updateSortChecks() {
+        final PluginsController controller = PluginsController.getInstance();
+        final PluginSortMode current = controller.getSortMode();
+        for (Map.Entry<PluginSortMode, ActionBarMenuSubItem> entry : sortItems.entrySet()) {
+            entry.getValue().setChecked(entry.getKey() == current);
+        }
+        reverseOrderItem.setChecked(controller.isSortReversed());
+    }
+
+    private void selectSortMode(PluginSortMode mode) {
+        PluginsController.getInstance().setSortMode(mode);
+        applySort();
+    }
+
+    private void toggleSortReversed() {
+        final PluginsController controller = PluginsController.getInstance();
+        controller.setSortReversed(!controller.isSortReversed());
+        applySort();
+    }
+
+    private void applySort() {
+        updateSortChecks();
+        refreshPlugins(false);
+        updateRows();
     }
 
     private List<Plugin> visiblePlugins() {
@@ -342,10 +422,6 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
 
         items.add(PluginUiItem.engineToggle(ID_ENGINE_TOGGLE,
                 getString(R.string.EnablePluginsEngine), engineEnabled));
-        items.add(UItem.asHeader(getString(R.string.RegramRecommendedHeader)));
-        items.add(UItem.asButton(ID_RECOMMENDED, getString(R.string.RegramRecommendedDownload))
-                .accent().setIcon(R.drawable.msg_add).setEnabled(recommendedInstaller == null));
-        items.add(UItem.asShadow(getString(R.string.RegramRecommendedHint)));
         if (!engineEnabled) {
             return;
         }
@@ -464,50 +540,81 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         }
     }
 
-    /**
-     * Отдать файл плагина наружу.
-     *
-     * Копируем в кэш, а не отдаём из filesDir/plugins: FileProvider наружу
-     * этот каталог не публикует, а расширять ему видимость ради «поделиться»
-     * значит открыть чужим приложениям всю папку плагинов.
-     */
+    private boolean preparingShare;
+
     private void sharePlugin(Plugin plugin) {
         Activity activity = getParentActivity();
-        if (activity == null || plugin == null || plugin.path == null) {
-            return;
-        }
-        try {
-            File source = new File(plugin.path);
-            if (!source.exists()) {
-                return;
+        if (activity == null || plugin == null || preparingShare) return;
+        String id = plugin.id;
+        String path = plugin.path;
+        preparingShare = true;
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            Intent share;
+            try {
+                share = preparePluginShare(activity.getApplicationContext(), id, path);
+            } catch (Exception e) {
+                FileLog.e("PluginsActivity: cannot prepare plugin", e);
+                share = null;
             }
-            File dir = new File(activity.getCacheDir(), "share");
-            dir.mkdirs();
-            String ext = source.getName().contains(".")
-                    ? source.getName().substring(source.getName().lastIndexOf('.'))
-                    : ".plugin";
-            if (ext.equalsIgnoreCase(".py")) {
-                ext = ".plugin";
-            }
-            File copy = new File(dir, plugin.id + ext);
-            try (InputStream in = new java.io.FileInputStream(source);
-                 FileOutputStream out = new FileOutputStream(copy)) {
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, read);
+            Intent prepared = share;
+            AndroidUtilities.runOnUIThread(() -> {
+                preparingShare = false;
+                if (isFinished || getParentActivity() != activity || activity.isFinishing() || activity.isDestroyed()) return;
+                if (prepared != null) {
+                    try {
+                        activity.startActivity(Intent.createChooser(prepared, getString(R.string.PluginsShare)));
+                        return;
+                    } catch (RuntimeException e) {
+                        FileLog.e("PluginsActivity: cannot open share chooser", e);
+                    }
                 }
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
+            });
+        });
+    }
+
+    // Telegram checks the backing descriptor, not just the content URI. Keep the
+    // installed source private and hand out a read-only snapshot outside filesDir.
+    private static Intent preparePluginShare(Context context, String id, String path) throws IOException {
+        File cache = context.getExternalCacheDir();
+        if (cache == null || path == null || id == null || !id.matches("[A-Za-z0-9_-]{2,32}")) {
+            throw new IOException("Plugin unavailable");
+        }
+        File source = new File(path).getCanonicalFile();
+        if (!PluginsController.getInstance().getPluginsDir().getCanonicalFile().equals(source.getParentFile())
+                || !source.isFile() || !PluginsController.isPlugin(source, null)) {
+            throw new IOException("Invalid plugin file");
+        }
+        String ext = source.getName().substring(source.getName().lastIndexOf('.')).toLowerCase(Locale.ROOT);
+        if (ext.equals(PluginsConstants.PLUGIN_EXT_PY)) ext = PluginsConstants.PLUGIN_EXT;
+        String name = id + ext;
+        File dir = new File(cache, "plugin-share");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create share cache");
+        // A second share must not replace the bytes behind an earlier URI grant.
+        File[] old = dir.listFiles();
+        long cutoff = System.currentTimeMillis() - 86_400_000L;
+        if (old != null) {
+            for (File file : old) {
+                if (file.isFile() && file.lastModified() < cutoff) file.delete();
             }
-            Uri uri = androidx.core.content.FileProvider.getUriForFile(activity,
-                    org.telegram.messenger.ApplicationLoader.getApplicationId() + ".provider", copy);
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType("text/plain");
+        }
+        File copy = File.createTempFile("plugin-", ext, dir);
+        boolean ready = false;
+        try {
+            long size = source.length();
+            if (size == 0 || !AndroidUtilities.copyFile(source, copy) || copy.length() != size) {
+                throw new IOException("Incomplete plugin copy");
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(context,
+                    context.getPackageName() + ".provider", copy, name);
+            Intent intent = new Intent(Intent.ACTION_SEND).setType("application/octet-stream");
             intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.setClipData(ClipData.newRawUri(name, uri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.startActivity(Intent.createChooser(intent,
-                    getString(R.string.PluginsShare)));
-        } catch (Exception e) {
-            FileLog.e("PluginsActivity: cannot share plugin", e);
+            ready = true;
+            return intent;
+        } finally {
+            if (!ready) copy.delete();
         }
     }
 
@@ -520,7 +627,7 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
      */
     private void togglePlugin(Plugin plugin) {
         PluginsController controller = PluginsController.getInstance();
-        if (!controller.isEngineEnabled()) {
+        if (!controller.isEngineEnabled() || deletingPlugins.contains(plugin.id)) {
             return;
         }
         controller.setPluginEnabled(plugin.id, !plugin.enabled, failedId -> {
@@ -543,10 +650,6 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
 
     private void onItemClick(UItem item, View view, int position, float x, float y) {
         PluginsController controller = PluginsController.getInstance();
-        if (item.id == ID_RECOMMENDED) {
-            downloadRecommended();
-            return;
-        }
         if (item.id == ID_ENGINE_TOGGLE) {
             boolean enabling = !controller.isEngineEnabled();
             controller.setEngineEnabled(enabling);
@@ -571,44 +674,6 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         // Когда здесь стояло переключение, один тап по тумблеру доходил и до
         // него, и до строки списка — плагин включался и тут же выключался
         // обратно, а в prefs оставалось false при уже загруженном модуле.
-    }
-
-    private void downloadRecommended() {
-        Activity activity = getParentActivity();
-        if (activity == null || recommendedInstaller != null) return;
-        recommendedInstaller = new RecommendedPluginsInstaller(activity, getCurrentAccount(),
-                new RecommendedPluginsInstaller.Callback() {
-                    @Override
-                    public void onFound(int count, Runnable confirm) {
-                        if (getParentActivity() == null) {
-                            recommendedInstaller.cancel();
-                            return;
-                        }
-                        showDialog(new AlertDialog.Builder(getParentActivity())
-                                .setTitle(getString(R.string.RegramRecommendedDownload))
-                                .setMessage(LocaleController.formatString(R.string.RegramRecommendedWarning, count))
-                                .setPositiveButton(getString(R.string.OK), (dialog, which) -> confirm.run())
-                                .setNegativeButton(getString(R.string.Cancel), (dialog, which) -> recommendedInstaller.cancel())
-                                .setOnCancelListener(dialog -> {
-                                    if (recommendedInstaller != null) recommendedInstaller.cancel();
-                                })
-                                .create());
-                    }
-
-                    @Override
-                    public void onFinished(String message) {
-                        recommendedInstaller = null;
-                        if (getParentActivity() == null) return;
-                        refreshPlugins(false);
-                        updateRows();
-                        if (message != null) showDialog(new AlertDialog.Builder(getParentActivity())
-                                .setTitle(getString(R.string.RegramRecommendedDownload))
-                                .setMessage(message)
-                                .setPositiveButton(getString(R.string.OK), null).create());
-                    }
-                });
-        updateRows();
-        recommendedInstaller.start();
     }
 
     private boolean onItemLongClick(UItem item, View view, int position, float x, float y) {
@@ -680,6 +745,8 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         if (controller.isDeveloperMode()) {
             labels.add(getString(R.string.PluginsMenuReload));
             actions.add(1);
+            labels.add(getString(R.string.PluginsMenuCopyId));
+            actions.add(2);
         }
         // Разрешения — рядом с настройками плагина: это второе, что о плагине
         // хотят узнать после того, что он умеет настраивать.
@@ -687,9 +754,7 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         actions.add(4);
         labels.add(getString(R.string.PluginsMenuInfo));
         actions.add(5);
-        labels.add(getString(R.string.PluginsMenuCopyId));
-        actions.add(2);
-        labels.add(getString(R.string.PluginsMenuDelete));
+        labels.add(getString(R.string.Delete));
         actions.add(3);
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
@@ -718,17 +783,22 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
 
     private void showDeleteDialog(Plugin plugin) {
         Activity activity = getParentActivity();
-        if (activity == null) {
+        if (activity == null || deletingPlugins.contains(plugin.id)) {
             return;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        builder.setTitle(getString(R.string.PluginsMenuDelete));
+        builder.setTitle(getString(R.string.Delete));
         builder.setMessage(LocaleController.formatString(R.string.PluginsDeleteConfirm,
                 plugin.getDisplayName()));
         builder.setPositiveButton(getString(R.string.Delete), (dialog, which) -> {
-            PluginsController.getInstance().uninstallPlugin(plugin.id);
-            refreshPlugins(false);
-            updateRows();
+            if (!deletingPlugins.add(plugin.id)) {
+                return;
+            }
+            PluginsController.getInstance().uninstallPlugin(plugin.id, () -> {
+                deletingPlugins.remove(plugin.id);
+                refreshPlugins(false);
+                updateRows();
+            });
         });
         builder.setNegativeButton(getString(R.string.Cancel), null);
         AlertDialog dialog = builder.create();
@@ -765,16 +835,20 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
             }
             return;
         }
+        onPluginPicked(this, requestCode, resultCode, data);
+    }
+
+    static void onPluginPicked(BaseFragment fragment, int requestCode, int resultCode, Intent data) {
         if (requestCode != REQUEST_CODE_PICK_PLUGIN || resultCode != Activity.RESULT_OK
                 || data == null || data.getData() == null) {
             return;
         }
-        installFromUri(data.getData());
+        installFromUri(fragment, data.getData());
     }
 
     /** content:// из системного пикера копируем в кэш — движку нужен обычный читаемый файл. */
-    private void installFromUri(Uri uri) {
-        Activity activity = getParentActivity();
+    private static void installFromUri(BaseFragment fragment, Uri uri) {
+        Activity activity = fragment.getParentActivity();
         if (activity == null) {
             return;
         }
@@ -802,7 +876,7 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
             FileLog.e("PluginsActivity: cannot read picked file", e);
         }
         if (!copied) {
-            showDialog(new AlertDialog.Builder(activity)
+            fragment.showDialog(new AlertDialog.Builder(activity)
                     .setTitle(getString(R.string.PluginsInstallError))
                     .setMessage(getString(R.string.PluginsInstallReadError))
                     .setPositiveButton(getString(R.string.OK), null)
@@ -812,7 +886,7 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
         // Через диалог согласия, а не installPlugin напрямую: иначе выбор файла
         // на этом экране выдавал бы плагину все объявленные разрешения молча,
         // в обход единственного места, где пользователь их видит.
-        PluginsController.getInstance().showInstallDialog(this, tmp.getAbsolutePath(), false);
+        PluginsController.getInstance().showInstallDialog(fragment, tmp.getAbsolutePath(), false);
     }
 
     /** Имя файла за content://-ссылкой; нужно только ради расширения. */
@@ -842,26 +916,49 @@ public class PluginsActivity extends BaseFragment implements org.telegram.ui.Mai
                     .setMessage(getString(R.string.PluginsAutoSafeMode))
                     .setPositiveButton(getString(R.string.OK), null)
                     .create());
+        } else {
+            String crashed = watchdog != null ? watchdog.consumeCrashedPlugin() : null;
+            if (crashed != null && getParentActivity() != null) {
+                showDialog(new AlertDialog.Builder(getParentActivity())
+                        .setTitle(getString(R.string.PluginsCrashedTitle))
+                        .setMessage(LocaleController.formatString(R.string.PluginsCrashedMessage, crashed))
+                        .setPositiveButton(getString(R.string.OK), null)
+                        .create());
+            }
         }
-        String crashed = watchdog != null ? watchdog.consumeCrashedPlugin() : null;
-        if (crashed != null && getParentActivity() != null) {
-            showDialog(new AlertDialog.Builder(getParentActivity())
-                    .setTitle(getString(R.string.PluginsCrashedTitle))
-                    .setMessage(LocaleController.formatString(R.string.PluginsCrashedMessage, crashed))
-                    .setPositiveButton(getString(R.string.OK), null)
-                    .create());
-        }
+        updateDevMenuItems();
         refreshPlugins(false);
         updateRows();
         if (PluginsController.getInstance().isEngineEnabled()) {
             PluginsController.getInstance().rescanPlugins(() -> {
-                if (fragmentView == null) {
+                if (isFinished || fragmentView == null) {
                     return;
                 }
                 refreshPlugins(false);
                 updateRows();
             });
         }
+    }
+
+    private void updateDevMenuItems() {
+        if (otherMenu == null) {
+            return;
+        }
+        boolean devMode = PluginsController.getInstance().isDeveloperMode();
+        otherMenu.setSubItemShown(MENU_EXPORT_LOGS, devMode);
+        otherMenu.setSubItemShown(MENU_CLEAR_LOGS, devMode);
+    }
+
+    private void clearNewBadges() {
+        for (Plugin plugin : plugins) {
+            PluginsController.setPluginNew(plugin.id, false);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        clearNewBadges();
     }
 
     @Override

@@ -2,17 +2,6 @@
 <resources>
     <string name="RegramSupporterTitle">re:gram supporter</string>
     <string name="RegramSupporterInfo">This user supported the development of re:gram and received an exclusive badge. To get one too, support the client financially using the payment details in re:gram settings → Creators and sources.</string>
-    <string name="RegramRecommendedHeader">Recommended plugins</string>
-    <string name="RegramRecommendedDownload">Download recommended plugin pack</string>
-    <string name="RegramRecommendedPrompt">Install the recommended plugin pack from @regram_backdoor_plugins? Plugins run third-party code and can access your account. You can do this later in Settings → Plugins.</string>
-    <string name="RegramRecommendedInstall">Install</string>
-    <string name="RegramRecommendedLater">Not now</string>
-    <string name="RegramRecommendedHint">Find plugin files in recent posts of @regram_backdoor_plugins. Download and enable only on request.</string>
-    <string name="RegramRecommendedWarning">Download and enable %1$d plugin files from @regram_backdoor_plugins? Plugins are executable third-party code and may access your account. This also enables the plugin engine and any previously enabled plugins. Only continue if you trust this channel.</string>
-    <string name="RegramRecommendedNetworkError">Could not read the plugin channel. Check your connection and try again.</string>
-    <string name="RegramRecommendedEmpty">No supported plugin files found in the latest 1000 posts.</string>
-    <string name="RegramRecommendedSafeMode">Turn off plugin safe mode first.</string>
-    <string name="RegramRecommendedResult">Installed: %1$d · Failed: %2$d</string>
     <string name="RegramRecentlyOnline">Recently online</string>
     <string name="RegramNoRecentUsers">No users in your dialogs</string>
     <string name="RegramChannelPostAutoReadEnable">Auto-read channel posts in this discussion</string>
@@ -52,6 +41,7 @@
     <string name="RegramCreditsArtDescription">Illustration of Eevee</string>
     <string name="RegramCreators">Creators</string>
     <string name="RegramCodeSources">Code sources</string>
+    <string name="RegramBasedOnExtera">Based on exteraGram</string>
     <string name="RegramDonation">Support re:gram</string>
     <string name="RegramDonationMir">Mir</string>
     <string name="RegramDonationVisa">Visa (USD only)</string>
@@ -59,7 +49,6 @@
     <string name="RegramDesigner">Designer</string>
     <string name="RegramCoder1">Coder 1</string>
     <string name="RegramCoder2">Coder 2</string>
-    <string name="RegramSmm">SMM</string>
     <string name="RegramUpstreamChannel">Base project channel</string>
     <string name="RegramUpstreamSource">Base project source</string>
 </resources>

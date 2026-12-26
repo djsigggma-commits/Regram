@@ -3,6 +3,7 @@ package app.regram.proxy;
 import android.os.SystemClock;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
@@ -30,6 +31,10 @@ public final class ProxyPingController implements ForegroundDetector.Listener,
             NotificationCenter.getGlobalInstance().addObserver(INSTANCE, NotificationCenter.proxySettingsChanged);
             INSTANCE.update();
         });
+    }
+
+    public static void restart() {
+        AndroidUtilities.runOnUIThread(INSTANCE::update);
     }
 
     private boolean shouldPoll() {

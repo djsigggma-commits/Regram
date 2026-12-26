@@ -207,13 +207,13 @@ public class WavySeekBar extends View {
                 canvas.drawLine(left, cy, waveEnd, cy, wavePaint);
             } else {
                 path.rewind();
-                wave.reset(TAU * left / lambda - phase, TAU * step / lambda);
+                wave.reset(TAU * left / lambda + phase, TAU * step / lambda);
                 boolean first = true;
                 for (float px = left; ; px += step) {
                     boolean last = px >= waveEnd;
                     float cx = last ? waveEnd : px;
                     // Only the fractional endpoint is off the evenly spaced sample grid.
-                    float sample = last ? (float) Math.sin(TAU * cx / lambda - phase) : (float) wave.value();
+                    float sample = last ? (float) Math.sin(TAU * cx / lambda + phase) : (float) wave.value();
                     float y = cy + amplitude * sample;
                     if (first) {
                         path.moveTo(cx, y);

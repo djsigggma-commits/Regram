@@ -1,0 +1,109 @@
+{
+  "feature": "actions",
+  "modified": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicActivity.java",
+      "before_sha256": "ac24a3a620c2ea199a1503fc83a419be18d86666d7cdb7ba3c2e8c37cf5ab26d",
+      "sha256": "8fab817515debcfe6468e1333cee6c21f033fb0edb184151f28a4b384b30bae6"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicDatabase.java",
+      "before_sha256": "7c14a1632a39866c4ad738f4b952dd3c5e912dc17cc16d8bc2a9996f3cc20bfe",
+      "sha256": "05463ac17428ac04d6605891ff1f1d2bd30a55c7a40e19bbc0dc1cc87ba20d7f"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/music/MusicLibrary.java",
+      "before_sha256": "61dfbd525e41af7ae919a30f8726980c6150d4c92830035911e9591efbff3279",
+      "sha256": "699170f322eca548d237c15859e97df3c0245676ed9d1911907747f596889cc9"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/player/PlayerSheet.java",
+      "before_sha256": "58184ade9d27df071081e20b1feab729f91b6c7582de7d2ca385ad26f3b2c71f",
+      "sha256": "7e273843fb6e1a0374332a52c4f29eaa42c6ad228672dd837c1ed51d7ff663ae"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/PluginsController.java",
+      "before_sha256": "f0e650e05b92a1e9900c817f2a1798dcd8f3e68de0a8c28b62483b61203c8a3d",
+      "sha256": "5b038540d86a41889c0bdb01a52e8ce424eb696c8fef43b9a92272750ab9fe05"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/PluginsWatchdog.java",
+      "before_sha256": "d5863aae77cfe986a2e642ea8337a356fc054d9beb328c78e3c343c947353039",
+      "sha256": "bd67490dceb686cdc9453ec0d697c07ee93b98117a5f896b4ff7c80e57204d25"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsTabSettingsActivity.java",
+      "before_sha256": "076fa206288c1e7eaa2104887331925340bc7369057414e52af2394b68e8aa3d",
+      "sha256": "246cceaa385cfb1c46b47579861e1b14ee806c97e43d0d31b74bbb965288f3fd"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/OpenExteraAppNavigationActivity.java",
+      "before_sha256": "30ce18e51f4fd895d40bc139458709d622328b909faabc8d2e720054cfc545ff",
+      "sha256": "8dafd170c23bb777037c3f009f83c940056cdefcf378e4fe111901c0a9be863d"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/OpenExteraSettingsActivity.java",
+      "before_sha256": "495ce5e65ce1b63e68b752f76306cd4a780ae834fbf9b74a3011f8fe0bde1f11",
+      "sha256": "7ea941d4c9b78588c9e0e0ac2649e1b8c8b4625d0b8fd107ad3347aa803f1c57"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/utils/SettingsRowMenu.java",
+      "before_sha256": "450114949830da07a35380aa4ecd1e30559ea2c2e27ba66732e007837caf9538",
+      "sha256": "b43c9228f78e89d76e74a611fc9f6e8d053a202a01cb43aa9e3b83eccda4b9f1"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/messenger/UserConfig.java",
+      "before_sha256": "27ba0ba37a2bf8de35ca7947761c0b79722dbb5aac8f16dd8e3b58a5949fa668",
+      "sha256": "658899bb36a678b4244512f6ec81c924973f4e45569d9d309bbb4a906fc598fc"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java",
+      "before_sha256": "1fcae31fa3424ecb0217a544f5174b9fc7b427c3ebed6d2a7760013f6afa8dca",
+      "sha256": "145f8af7e9b623c72be31ce240da27146778236fcb59701815e09912f3b43be0"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java",
+      "before_sha256": "87f49762ad7ffa2c1c1ff4d2a2009cd018a0288db08a84ca2505924795937b72",
+      "sha256": "9c066e43a1f3475493f1c18db00201a7051766c08785426d155b7cd740870dfb"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/MainTabsHelper.java",
+      "before_sha256": "72b4dcf9823890d6c79d80bcf45222066bf1f6ff5e1662a32839fac8b6306b32",
+      "sha256": "c85ece1cb03e8546941483ef1bf9c4c914b4bbbe8507bf82694de699ccd51ef7"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/SettingsHelper.java",
+      "before_sha256": "c05298532d2394d73cd9cb210360c4daf3a4de6868c0e1fb39c10b1881e3aa0b",
+      "sha256": "e5db8981693018fe0be37cca23888b8e5c695d9887d6a92d1eb294cf4998a4d6"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/SettingsSearchResult.java",
+      "before_sha256": "3d76c55b83fcfb6fe8397c3366d33cb34c1b6ddc9639df34e4f15d7d96cafa7d",
+      "sha256": "d859834f852082cfadd46bf1e2c6a2af98047c7dc295927ebc1611d781eaebd0"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java",
+      "before_sha256": "19cd6c503f4be74c8d80dc051bf56b517b9629058bc09a27a6d5bf4ae1f5fad3",
+      "sha256": "a56db15ca65dec87b25c0667a23ac4c319ee66a6eb7faef365ac0e7da7318523"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_backup_rules.xml",
+      "before_sha256": "c15d3c3c3eaee3e17cc153ac2e32e018eab6d102a3cd902248103bfc23091d37",
+      "sha256": "7c068207f9b2aa0e1fca5d44f36bc24d70274acdbf80104412c9cb7a81936f05"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/xml/regram_data_extraction_rules.xml",
+      "before_sha256": "bd931b674c9ade54888b871ce4782d39e30d0c51e92231c5452cbcab23feb0e0",
+      "sha256": "84b52983d8d595599928e9f732aa29a9036ee67fb3d903bdae80324cd922ec42"
+    }
+  ],
+  "added": {
+    "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginControlActivity.java": "f75dd0a725ad1c2c09410651dec01b331042efcb2d042b9bda39476d5fb693b4",
+    "TMessagesProj/src/main/java/app/regram/player/SleepTimer.java": "b052f3f38b63ec78d459ff5115488ee23ab32c06e383da8ff862394d337335aa",
+    "TMessagesProj/src/main/java/app/regram/settings/ShortcutsActivity.java": "dfe99471c4d224c8860e64d80c9b16a9d61ad50ee57a68d03c3a04c806e0bca4",
+    "TMessagesProj/src/main/java/app/regram/chats/LocalNotesActivity.java": "409bb1af0283803308b7d7375b4dc6495ea44b1235c81f507a8c9c6d99c21672",
+    "TMessagesProj/src/main/java/app/regram/settings/TabOrderActivity.java": "4140a0599cec7f53b7037f5b9c66d7cb8489a8c0f56fe1a3a57f9ced4000437b",
+    "TMessagesProj/src/main/res/values/regram_actions.xml": "12f4766126df1fa1412b345e2e80b47bb6b383c6dd5afec47ed00c371ee3b8b2",
+    "TMessagesProj/src/main/res/values-ru/regram_actions.xml": "77f8c48ad6e250b0c540369f9e6f0c85a9452e15cf98766d986f9a21852a73eb"
+  }
+}

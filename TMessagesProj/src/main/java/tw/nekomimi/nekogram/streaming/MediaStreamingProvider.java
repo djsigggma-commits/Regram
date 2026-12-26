@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.ParcelFileDescriptor;
@@ -18,6 +19,7 @@ import android.system.OsConstants;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
@@ -26,6 +28,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.FileNotFoundException;
@@ -33,8 +36,6 @@ import java.io.IOException;
 
 public class MediaStreamingProvider extends ContentProvider {
 
-    private HandlerThread callbackThread;
-    private Handler callbackHandler;
     private StorageManager storageManager;
 
     @Override
@@ -43,16 +44,10 @@ public class MediaStreamingProvider extends ContentProvider {
         if (context == null) {
             return false;
         }
-        storageManager = context.getSystemService(StorageManager.class);
-        callbackThread = new HandlerThread("MediaStreamingProvider");
-        callbackThread.start();
-        callbackHandler = new Handler(callbackThread.getLooper());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            storageManager = context.getSystemService(StorageManager.class);
+        }
         return true;
-    }
-
-    @Override
-    public void shutdown() {
-        callbackThread.quit();
     }
 
     @Nullable
@@ -76,7 +71,7 @@ public class MediaStreamingProvider extends ContentProvider {
                     break;
                 case OpenableColumns.SIZE:
                     var size = uri.getQueryParameter("size");
-                    row[i] = size == null ? null : Long.parseLong(size);
+                    row[i] = size == null ? null : Utilities.parseLong(size);
                     break;
                 default:
                     row[i] = null;
@@ -130,10 +125,16 @@ public class MediaStreamingProvider extends ContentProvider {
         if (!"r".equals(mode)) {
             throw new SecurityException("Can only open files for read");
         }
-        var callback = new StreamingProxyFileDescriptorCallback(uri);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || storageManager == null) {
+            throw new FileNotFoundException("Streaming is not supported");
+        }
+        HandlerThread thread = new HandlerThread("MediaStreamingProvider");
+        thread.start();
+        var callback = new StreamingProxyFileDescriptorCallback(uri, thread);
         try {
-            return storageManager.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, callbackHandler);
-        } catch (IOException e) {
+            return storageManager.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, new Handler(thread.getLooper()));
+        } catch (IOException | RuntimeException e) {
+            thread.quitSafely();
             throw new FileNotFoundException("Failed to open file");
         }
     }
@@ -154,6 +155,9 @@ public class MediaStreamingProvider extends ContentProvider {
     }
 
     public static boolean openForStreaming(Activity activity, int currentAccount, TLRPC.Document document, Object parent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return false;
+        }
         var uri = getStreamingUri(currentAccount, document, parent);
         if (uri == null) {
             return false;
@@ -165,37 +169,71 @@ public class MediaStreamingProvider extends ContentProvider {
         return true;
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private static class StreamingProxyFileDescriptorCallback extends ProxyFileDescriptorCallback {
-        private long size;
+        private final long size;
         private final DataSource dataSource;
         private final DataSpec.Builder dataSpecBuilder;
+        private final HandlerThread thread;
+        private boolean opened;
+        private long currentOffset;
 
-        public StreamingProxyFileDescriptorCallback(Uri uri) {
+        public StreamingProxyFileDescriptorCallback(Uri uri, HandlerThread thread) {
+            this.thread = thread;
             var tgUri = uri.buildUpon().scheme("tg").build();
             dataSource = new FileStreamLoadOperation();
             dataSpecBuilder = new DataSpec.Builder().setUri(tgUri);
-            try {
-                size = dataSource.open(dataSpecBuilder.build());
-                dataSource.close();
-            } catch (IOException e) {
-                FileLog.e(e);
-            }
+            Long parsedSize = Utilities.parseLong(uri.getQueryParameter("size"));
+            size = parsedSize == null ? 0 : Math.max(0, parsedSize);
         }
 
         @Override
         public int onRead(long offset, int size, byte[] data) throws ErrnoException {
+            if (size <= 0 || this.size > 0 && offset >= this.size) {
+                return 0;
+            }
             try {
-                dataSpecBuilder.setPosition(offset);
-                dataSpecBuilder.setLength(size);
-
-                dataSource.open(dataSpecBuilder.build());
-                var bytesRead = dataSource.read(data, 0, size);
-                dataSource.close();
-
-                return bytesRead;
+                if (!opened || offset != currentOffset) {
+                    closeSource();
+                    dataSpecBuilder.setPosition(offset);
+                    currentOffset = offset;
+                    try {
+                        dataSource.open(dataSpecBuilder.build());
+                    } catch (IOException e) {
+                        try {
+                            dataSource.close();
+                        } catch (Exception ignore) {
+                        }
+                        throw e;
+                    }
+                    opened = true;
+                }
+                int total = 0;
+                while (total < size) {
+                    int bytesRead = dataSource.read(data, total, size - total);
+                    if (bytesRead <= 0) {
+                        break;
+                    }
+                    total += bytesRead;
+                }
+                currentOffset += total;
+                return total;
             } catch (IOException e) {
                 FileLog.e(e);
+                closeSource();
                 throw new ErrnoException("onRead", OsConstants.EBADF);
+            }
+        }
+
+        private void closeSource() {
+            if (!opened) {
+                return;
+            }
+            opened = false;
+            try {
+                dataSource.close();
+            } catch (Exception e) {
+                FileLog.e(e);
             }
         }
 
@@ -216,7 +254,8 @@ public class MediaStreamingProvider extends ContentProvider {
 
         @Override
         public void onRelease() {
-
+            closeSource();
+            thread.quitSafely();
         }
     }
 }

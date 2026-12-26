@@ -192,6 +192,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
     private TextView webViewNotAvailableText;
     private LinearLayout webViewNotAvailableContainer;
+    private TextView updateWebViewButton;
     private boolean webViewNotAvailable;
 
     private final CellFlickerDrawable flickerDrawable = new CellFlickerDrawable();
@@ -323,7 +324,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         webViewNotAvailableText.setPadding(padding, padding, padding, dp(12));
         webViewNotAvailableContainer.addView(webViewNotAvailableText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        TextView updateWebViewButton = new TextView(context);
+        updateWebViewButton = new TextView(context);
         updateWebViewButton.setText(getString(R.string.OEBotWebViewUpdate));
         updateWebViewButton.setTextColor(getColor(Theme.key_featuredStickers_addButton));
         updateWebViewButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
@@ -370,15 +371,67 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         invalidate();
     }
 
+    private static volatile Throwable firstWebViewInitError;
+
+    private static Throwable unwrapRootCause(Throwable t) {
+        Throwable cause = t;
+        for (int i = 0; cause != null && i < 16; i++) {
+            if (cause.getCause() == null || cause.getCause() == cause) {
+                break;
+            }
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    private static boolean hasMissingWebViewPackage(Throwable t) {
+        Throwable cause = t;
+        for (int i = 0; cause != null && i < 16; i++) {
+            if (cause.getClass().getName().endsWith("MissingWebViewPackageException")) {
+                return true;
+            }
+            if (cause.getCause() == null || cause.getCause() == cause) {
+                break;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
     public void checkCreateWebView() {
         if (webView == null && !webViewNotAvailable) {
             try {
                 setupWebView(null);
             } catch (Throwable t) {
                 FileLog.e(t);
+                if (firstWebViewInitError == null) {
+                    firstWebViewInitError = t;
+                }
 
                 flickerView.setVisibility(GONE);
                 webViewNotAvailable = true;
+                PackageInfo provider = null;
+                try {
+                    provider = WebViewCompat.getCurrentWebViewPackage(getContext());
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+                Throwable cause = unwrapRootCause(t);
+                boolean providerMissing = provider == null || hasMissingWebViewPackage(t);
+                if (cause instanceof IllegalStateException
+                        && "Already registered a list of actions in this process".equals(cause.getMessage())
+                        && firstWebViewInitError != null && firstWebViewInitError != t) {
+                    Throwable initialCause = unwrapRootCause(firstWebViewInitError);
+                    if (initialCause != null) {
+                        cause = initialCause;
+                        providerMissing = providerMissing || hasMissingWebViewPackage(firstWebViewInitError);
+                    }
+                }
+                if (!providerMissing) {
+                    FileLog.e("WebView init failed with provider " + provider.packageName + " " + provider.versionName);
+                    webViewNotAvailableText.setText(formatString(R.string.OEBotWebViewInitFailed, cause.toString(), provider.packageName + " " + provider.versionName));
+                    updateWebViewButton.setVisibility(GONE);
+                }
                 webViewNotAvailableContainer.setVisibility(VISIBLE);
                 if (webView != null) {
                     removeView(webView);
@@ -464,12 +517,12 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         if (replaceWith != null) {
             AndroidUtilities.removeFromParent(replaceWith);
         }
+        webView = replaceWith == null ? new MyWebView(getContext(), bot, bot ? botUser == null ? 0 : botUser.id : 0) : replaceWith;
         try {
             WebView.setWebContentsDebuggingEnabled(SharedConfig.debugWebView && !isVerifyingAge());
         } catch (Exception e) {
             FileLog.e(e);
         }
-        webView = replaceWith == null ? new MyWebView(getContext(), bot, bot ? botUser == null ? 0 : botUser.id : 0) : replaceWith;
         if (!bot) {
             CookieManager cookieManager = CookieManager.getInstance();
             cookieManager.setAcceptCookie(true);
@@ -479,7 +532,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         } else {
             webView.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
         }
-        if (!MessagesController.getInstance(currentAccount).disableBotFullscreenBlur) {
+        if (!MessagesController.getInstance(currentAccount).config.disableBotFullscreenBlur.get()) {
             webView.setLayerType(LAYER_TYPE_HARDWARE, null);
         }
         webView.setContainers(this, webViewScrollListener);
@@ -3937,7 +3990,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             }
             sb.append(parts[i].replaceAll("\\-", "-h"));
         }
-        sb.append(".").append(MessagesController.getInstance(UserConfig.selectedAccount).tonProxyAddress);
+        sb.append(".").append(MessagesController.getInstance(UserConfig.selectedAccount).config.tonProxyAddress.get());
         return sb.toString();
     }
 
@@ -5543,7 +5596,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         if (rotatedTONHosts == null) return url;
         if (url == null) return url;
         String host = AndroidUtilities.getHostAuthority(url);
-        if (host == null || !host.endsWith("." + MessagesController.getInstance(UserConfig.selectedAccount).tonProxyAddress)) {
+        if (host == null || !host.endsWith("." + MessagesController.getInstance(UserConfig.selectedAccount).config.tonProxyAddress.get())) {
             return url;
         }
         String tonsite_host = rotatedTONHosts.get(host);

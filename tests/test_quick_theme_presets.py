@@ -16,7 +16,11 @@ def test_extended_controls_are_wired_to_renderers():
     assert 'QuickTheme.bubbleRadius(16)' in settings
     message = (JAVA / 'org/telegram/ui/ActionBar/MessageDrawable.java').read_text()
     assert 'QuickTheme.bubbleAlpha(isOut)' in message
-    assert message.count('QuickTheme.bubbleRadius(SharedConfig.bubbleRadius)') == 4
+    assert 'local < 0 ? BubbleShape.radius(isOut, SharedConfig.bubbleRadius) : local' in message
+    assert message.count('= bubbleRadiusPx();') == 3
+    assert message.count('newRad = shapeCacheKey();') == 2
+    shape = (JAVA / 'app/regram/appearance/BubbleShape.java').read_text()
+    assert 'value == -1 ? QuickTheme.bubbleRadius(original) : value' in shape
     for path, surface in [('org/telegram/ui/MainTabsLayout.java', 'navigation'),
                           ('org/telegram/ui/Components/FilterTabsView.java', 'folder')]:
         source = (JAVA / path).read_text()

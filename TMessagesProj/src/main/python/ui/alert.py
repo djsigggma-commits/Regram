@@ -1,15 +1,16 @@
-"""AlertDialog builder wrapper — part of the re:gram plugin SDK.
+"""AlertDialog builder wrapper — part of the exteraless plugin SDK.
 
 Wraps org.telegram.ui.ActionBar.AlertDialog.Builder. All UI operations are
 executed on the Android UI thread; mutating builder calls can be chained.
-Button/item/back listeners receive (builder, which); dismiss/cancel listeners
-receive (builder). Every listener is optional: None means the stock Java
-behaviour (dismiss the dialog, no callback).
+Button/item listeners receive (builder, which); dismiss/cancel listeners
+receive (builder); the back button listener receives (builder, which) or
+(builder), depending on how many arguments it takes.
 """
 
 import os
 import sys
 import threading
+import weakref
 
 # Make sibling top-level modules importable regardless of interpreter setup.
 _SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,47 +20,17 @@ if _SRC_DIR not in sys.path:
 from android_utils import safe_call
 
 
+def _owned(listener):
+    try:
+        from extera_utils import lifecycle
+        return lifecycle.owned(listener)
+    except Exception:
+        return listener
+
+
 def _jclass(name: str):
     from java import jclass
     return jclass(name)
-
-
-def _builder_class():
-    """AlertDialog.Builder: в этом форке класс живёт в ActionBar, в соседних
-    форках — в Components. Пробуем оба, чтобы SDK не ломался от переезда."""
-    last_error = None
-    for package in ("org.telegram.ui.ActionBar", "org.telegram.ui.Components"):
-        try:
-            return _jclass(package + ".AlertDialog$Builder")
-        except Exception as e:
-            last_error = e
-    raise ImportError(
-        f"AlertDialog$Builder is unavailable: {last_error}")
-
-
-def _interface_class(name: str):
-    """Тот же поиск, но для вложенных интерфейсов AlertDialog."""
-    last_error = None
-    for package in ("org.telegram.ui.ActionBar", "org.telegram.ui.Components"):
-        try:
-            return _jclass(f"{package}.AlertDialog${name}")
-        except Exception as e:
-            last_error = e
-    raise ImportError(f"AlertDialog${name} is unavailable: {last_error}")
-
-
-def _signed_int(value):
-    """Цвет как знаковое int: 0xFFFF0000 в Java — это -65536, а не long."""
-    value = int(value)
-    return value - 0x100000000 if value > 0x7FFFFFFF else value
-
-
-def _theme_key_value(theme_key):
-    """Theme.key_* по значению или по имени ("dialogButtonTextColor")."""
-    if isinstance(theme_key, str):
-        name = theme_key if theme_key.startswith("key_") else "key_" + theme_key
-        theme_key = getattr(_jclass("org.telegram.ui.ActionBar.Theme"), name)
-    return _signed_int(theme_key)
 
 
 def _is_ui_thread() -> bool:
@@ -71,10 +42,45 @@ def _is_ui_thread() -> bool:
         return False
 
 
+def _wallet_frozen() -> bool:
+    try:
+        return bool(_jclass("org.telegram.ui.Wallet.WalletPluginFreeze").isFrozen())
+    except Exception:
+        return False
+
+
+_proxy_classes = {}
+
+
+def _proxy(interface, method, fn):
+    key = (interface, method)
+    cls = _proxy_classes.get(key)
+    if cls is None:
+        from java import dynamic_proxy
+
+        def forward(self, *args):
+            self._exteraless_fn(*args)
+
+        forward.__name__ = method
+        cls = type("_Alert" + method + "Proxy", (dynamic_proxy(_jclass(interface)),), {method: forward})
+        _proxy_classes[key] = cls
+    proxy = cls()
+    proxy._exteraless_fn = fn
+    return proxy
+
+
+_DISMISS = "android.content.DialogInterface$OnDismissListener"
+_CANCEL = "android.content.DialogInterface$OnCancelListener"
+_CLICK = "android.content.DialogInterface$OnClickListener"
+_BUTTON = "org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener"
+
+
 def _run_sync(fn):
     """Run fn on the UI thread and wait for its result."""
     if _is_ui_thread():
         return fn()
+    if _wallet_frozen():
+        raise RuntimeError("UI is unavailable while the wallet is open")
     from android_utils import R
 
     done = threading.Event()
@@ -109,6 +115,44 @@ def _post(fn):
         run_on_ui_thread(fn)
 
 
+def _positional_arity(fn):
+    import inspect
+    try:
+        parameters = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return None
+    count = 0
+    for parameter in parameters:
+        if parameter.kind == parameter.VAR_POSITIONAL:
+            return None
+        if parameter.kind in (parameter.POSITIONAL_ONLY, parameter.POSITIONAL_OR_KEYWORD):
+            count += 1
+    return count
+
+
+class _Weak:
+    __slots__ = ("ref",)
+
+    def __init__(self, obj):
+        self.ref = _jclass("java.lang.ref.WeakReference")(obj)
+
+    def get(self):
+        return self.ref.get()
+
+
+def _int_map(mapping):
+    from java import jint
+    Integer = _jclass("java.lang.Integer")
+    java_map = _jclass("java.util.HashMap")()
+    for key, value in mapping.items():
+        java_map.put(str(key), Integer.valueOf(jint(int(value), truncate=True)))
+    return java_map
+
+
+_RELEASED_MESSAGE = ("AlertDialogBuilder: this dialog was dismissed and released, so it can't be "
+                     "shown again. Create a new AlertDialogBuilder instead.")
+
+
 def _default_context():
     try:
         fragment = _jclass("org.telegram.ui.LaunchActivity").getLastFragment()
@@ -124,9 +168,7 @@ def _default_context():
 class AlertDialogBuilder:
     """Fluent wrapper around AlertDialog.Builder (see the plugin docs)."""
 
-    # Mirrors org.telegram.ui.ActionBar.AlertDialog constants — в этом форке
-    # LOADING=2 и SPINNER=3 (в exteraGram были 1 и 2); сверяться надо с Java,
-    # иначе LOADING-диалог молча строится как MESSAGE.
+    # Mirrors org.telegram.ui.ActionBar.AlertDialog constants.
     ALERT_TYPE_MESSAGE = 0
     ALERT_TYPE_LOADING = 2
     ALERT_TYPE_SPINNER = 3
@@ -146,14 +188,15 @@ class AlertDialogBuilder:
             context = _default_context()
         self._alert_type = alert_type
         self._context = context
+        self._builder_ref = None
+        self._dialog_ref = None
+        self._red_buttons = []
         self._dialog = None
         self._cancelable = None
         self._canceled_on_touch_outside = None
-        self._progress = None
-        self._red_buttons = []  # make_button_red() до show(), см. метод
         self._proxies = []  # keep dynamic proxies alive for the dialog lifetime
 
-        Builder = _builder_class()
+        Builder = _jclass("org.telegram.ui.ActionBar.AlertDialog$Builder")
         if int(alert_type) == self.ALERT_TYPE_MESSAGE:
             if resources_provider is None:
                 self._builder = _run_sync(lambda: Builder(context))
@@ -164,19 +207,76 @@ class AlertDialogBuilder:
         else:
             self._builder = _run_sync(
                 lambda: Builder(context, int(alert_type), resources_provider))
+        if self._builder is not None:
+            self._install_pre_dismiss_listener()
+
+    @staticmethod
+    def _deref(value):
+        return value.get() if isinstance(value, _Weak) else value
+
+    @property
+    def _builder(self):
+        return self._deref(self._builder_ref)
+
+    @_builder.setter
+    def _builder(self, value):
+        self._builder_ref = value
+
+    @property
+    def _dialog(self):
+        return self._deref(self._dialog_ref)
+
+    @_dialog.setter
+    def _dialog(self, value):
+        self._dialog_ref = value
 
     @property
     def _java_builder(self):
         return self._builder
 
+    @property
+    def _alert_dialog(self):
+        return self._dialog
+
+    def _install_pre_dismiss_listener(self):
+        try:
+            owner_ref = weakref.ref(self)
+
+            def _on_pre_dismiss(dialog):
+                owner = owner_ref()
+                if owner is not None:
+                    safe_call(owner._release_java_objects)
+
+            proxy = _proxy(_DISMISS, "onDismiss", _on_pre_dismiss)
+            self._builder.setOnPreDismissListener(proxy)
+        except Exception:
+            pass
+
+    def _release_java_objects(self):
+        """Hold the Java builder/dialog weakly once dismissed, breaking the
+        Python <-> Java reference cycle through the listener proxies."""
+        for name in ("_builder_ref", "_dialog_ref"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, _Weak):
+                try:
+                    setattr(self, name, _Weak(value))
+                except Exception:
+                    pass
+        self._proxies = []
+        self._context = None
+
     # ---- content ----
 
-    def set_title(self, text):
-        _post(lambda: self._builder.setTitle(str(text)))
+    def set_title(self, title=None, *, text=None):
+        if title is None:
+            title = text
+        _post(lambda: self._builder.setTitle(None if title is None else str(title)))
         return self
 
-    def set_message(self, text):
-        _post(lambda: self._builder.setMessage(str(text)))
+    def set_message(self, message=None, *, text=None):
+        if message is None:
+            message = text
+        _post(lambda: self._builder.setMessage(None if message is None else str(message)))
         return self
 
     def set_view(self, view, height=-2):
@@ -186,30 +286,14 @@ class AlertDialogBuilder:
             _post(lambda: self._builder.setView(view, int(height)))
         return self
 
-    def set_message_text_view_clickable(self, clickable):
-        """Сообщение становится кликабельным (ссылки, tg://-действия)."""
-        def _apply():
-            self._builder.setMessageTextViewClickable(bool(clickable))
-        _post(_apply)
-        return self
-
     def set_items(self, items, listener=None, icons=None):
-        """items: list of strings; listener(builder, which); icons: optional res ids.
-
-        Без *listener* строки просто закрывают диалог — Java проверяет
-        onClickListener на null, поэтому null и есть «никакого колбэка».
-        """
-        from java import dynamic_proxy
-
-        OnClickListener = _jclass("android.content.DialogInterface$OnClickListener")
-        builder_self = self
-
-        class _Listener(dynamic_proxy(OnClickListener)):
-            def onClick(self, dialog, which):
-                safe_call(listener, builder_self, which)
-
-        proxy = _Listener() if listener is not None else None
-        if proxy is not None:
+        """items: list of strings; listener(builder, which); icons: optional res ids."""
+        proxy = None
+        if listener is not None:
+            listener = _owned(listener)
+            builder_self = self
+            proxy = _proxy(_CLICK, "onClick",
+                           lambda dialog, which: safe_call(listener, builder_self, which))
             self._proxies.append(proxy)
         texts = [str(item) for item in items]
 
@@ -224,29 +308,22 @@ class AlertDialogBuilder:
 
     # ---- buttons ----
 
-    def _button_proxy(self, listener):
-        """dynamic_proxy колбэка кнопки, либо null — «просто закрой»."""
-        from java import dynamic_proxy
-
-        if listener is None:
-            return None
-        OnButtonClickListener = _interface_class("OnButtonClickListener")
-        builder_self = self
-
-        class _Listener(dynamic_proxy(OnButtonClickListener)):
-            def onClick(self, dialog, which):
-                safe_call(listener, builder_self, which)
-
-        proxy = _Listener()
-        self._proxies.append(proxy)
-        return proxy
-
     def _set_button(self, method_name, text, listener):
-        # listener=None — штатный способ сказать «просто закрой кнопку»:
-        # AlertDialog проверяет слушатель на null перед вызовом.
-        proxy = self._button_proxy(listener)
+        listener = _owned(listener)
+        builder_self = self
+        proxy = _proxy(_BUTTON, "onClick",
+                       lambda dialog, which: safe_call(listener, builder_self, which))
+        self._proxies.append(proxy)
         _post(lambda: getattr(self._builder, method_name)(str(text), proxy))
         return self
+
+    def set_button(self, which, text, listener=None):
+        methods = {-1: "setPositiveButton", -2: "setNegativeButton", -3: "setNeutralButton"}
+        try:
+            method = methods[int(which)]
+        except KeyError:
+            raise ValueError(f"unknown dialog button {which!r}") from None
+        return self._set_button(method, text, listener)
 
     def set_positive_button(self, text, listener=None):
         return self._set_button("setPositiveButton", text, listener)
@@ -257,49 +334,35 @@ class AlertDialogBuilder:
     def set_neutral_button(self, text, listener=None):
         return self._set_button("setNeutralButton", text, listener)
 
-    def set_button(self, which, text, listener=None):
-        """Одна кнопка по BUTTON_* — то же самое, что set_*_button, но с id."""
-        proxy = self._button_proxy(listener)
-        _post(lambda: self._builder.setButton(int(which), str(text), proxy))
+    def make_button_red(self, button_type=None, *, which=None):
+        """Show a dialog button (BUTTON_*) in red; applied on create()/show()."""
+        if button_type is None:
+            button_type = which
+        if button_type is None:
+            raise TypeError("make_button_red() missing required argument: 'button_type'")
+        button_type = int(button_type)
+        if button_type not in self._red_buttons:
+            self._red_buttons.append(button_type)
+        if self._dialog is not None:
+            _post(self._apply_red_buttons)
         return self
 
-    def make_button_red(self, which):
-        """Покрасить кнопку в красный — работает и до show().
-
-        На Java-стороне это Builder.makeRed(int): флаг применяется в
-        Builder.show() тем же Theme.key_text_RedBold, что обещают доки. Если
-        диалог уже создан (и Builder.show() нас не пройдёт), перекрашиваем
-        сами — иначе красный виден был бы только после повторного show().
-        """
-        which = int(which)
-        if which not in self._red_buttons:
-            self._red_buttons.append(which)
-
-        def _apply():
-            if self._dialog is None:
-                try:
-                    self._builder.makeRed(which)
-                except Exception:
-                    pass  # нет makeRed — добьёт _recolor_red_buttons() после show()
-            else:
-                self._recolor_red_buttons()
-        _post(_apply)
-        return self
-
-    def _recolor_red_buttons(self):
-        if not self._red_buttons or self._dialog is None:
+    def _apply_red_buttons(self):
+        dialog = self._dialog
+        if dialog is None:
             return
-        try:
-            Theme = _jclass("org.telegram.ui.ActionBar.Theme")
-            color = Theme.getColor(Theme.key_text_RedBold)
-        except Exception:
-            from java import jint
-            color = jint(0xFFE53935, truncate=True)  # Material Red 600
-        for which in self._red_buttons:
+        for button_type in self._red_buttons:
             try:
-                button = self._dialog.getButton(which)
-                if button is not None:
-                    button.setTextColor(color)
+                try:
+                    dialog.makeRed(int(button_type))
+                    continue
+                except AttributeError:
+                    pass
+                button = dialog.getButton(int(button_type))
+                if button is None:
+                    continue
+                Theme = _jclass("org.telegram.ui.ActionBar.Theme")
+                button.setTextColor(Theme.getColor(Theme.key_text_RedBold))
             except Exception as e:
                 try:
                     from android_utils import log
@@ -322,58 +385,22 @@ class AlertDialogBuilder:
         return self
 
     def set_progress(self, progress):
-        """Set progress (0-100) on a LOADING/SPINNER dialog."""
-        self._progress = int(progress)
+        """Set progress (0-100) on a shown LOADING/SPINNER dialog."""
         if self._dialog is not None:
-            _post(lambda: self._dialog.setProgress(self._progress))
+            _post(lambda: self._dialog.setProgress(int(progress)))
         return self
 
-    def set_top_image(self, res_id, background_color):
-        """Картинка сверху диалога: res id из R.raw/R.drawable + цвет подложки."""
-        from java import jint
-
-        def _apply():
-            self._builder.setTopImage(int(res_id),
-                                      jint(int(background_color), truncate=True))
-        _post(_apply)
-        return self
-
-    def set_top_drawable(self, drawable, background_color):
-        """То же, что set_top_image, но для готового Drawable.
-
-        Отдельного setTopDrawable у AlertDialog нет — та же перегрузка
-        setTopImage(Drawable, int).
-        """
-        from java import jint
-
-        def _apply():
-            try:
-                self._builder.setTopDrawable(
-                    drawable, jint(int(background_color), truncate=True))
-            except Exception:
-                self._builder.setTopImage(
-                    drawable, jint(int(background_color), truncate=True))
-        _post(_apply)
-        return self
-
-    def set_top_animation(self, res_id, size, auto_repeat, background_color,
+    def set_top_animation(self, res_id, size, auto_repeat=True, background_color=0,
                           layer_colors=None):
-        """Lottie-анимация сверху; layer_colors — {имя слоя: цвет}."""
-        from java import jint
-
-        colors = None
-        if layer_colors:
-            colors = {str(name): _signed_int(color)
-                      for name, color in dict(layer_colors).items()}
-
+        """layer_colors: optional {lottie layer name: color} recolor map."""
         def _apply():
+            from java import jint
             color = jint(int(background_color), truncate=True)
-            if colors is None:
-                self._builder.setTopAnimation(int(res_id), int(size),
-                                              bool(auto_repeat), color)
+            if layer_colors:
+                self._builder.setTopAnimation(int(res_id), int(size), bool(auto_repeat),
+                                              color, _int_map(layer_colors))
             else:
-                self._builder.setTopAnimation(int(res_id), int(size),
-                                              bool(auto_repeat), color, colors)
+                self._builder.setTopAnimation(int(res_id), int(size), bool(auto_repeat), color)
         _post(_apply)
         return self
 
@@ -404,7 +431,12 @@ class AlertDialogBuilder:
         return self
 
     def set_blurred_background(self, blur, blur_behind_if_possible=True):
-        _post(lambda: self._builder.setBlurredBackground(bool(blur)))
+        def _apply():
+            self._builder.setBlurredBackground(bool(blur))
+            dialog = self._dialog
+            if dialog is not None and blur:
+                dialog.setBlurParams(0.8, bool(blur_behind_if_possible), bool(blur))
+        _post(_apply)
         return self
 
     def get_context(self):
@@ -414,71 +446,42 @@ class AlertDialogBuilder:
         _post(lambda: self._builder.setDimEnabled(bool(enabled)))
         return self
 
-    def set_dialog_button_color_key(self, theme_key):
-        """Цвет подписей кнопок по ключу темы (Theme.key_* или его имя)."""
-        def _apply():
-            self._builder.setDialogButtonColorKey(_theme_key_value(theme_key))
-        _post(_apply)
-        return self
-
-    def set_blurred_background(self, blur, blur_behind_if_possible=True):
-        """Размытый фон. Второй флаг — для форков с двухаргументной перегрузкой;
-        этот AlertDialog знает только про self.blur."""
-        def _apply():
-            try:
-                self._builder.setBlurredBackground(bool(blur),
-                                                   bool(blur_behind_if_possible))
-            except Exception:
-                self._builder.setBlurredBackground(bool(blur))
-        _post(_apply)
-        return self
-
-    def set_on_dismiss_listener(self, listener=None):
-        from java import dynamic_proxy
-
-        if listener is None:
-            _post(lambda: self._builder.setOnDismissListener(None))
-            return self
-
-        OnDismissListener = _jclass("android.content.DialogInterface$OnDismissListener")
+    def set_on_dismiss_listener(self, listener):
+        listener = _owned(listener)
         builder_self = self
-
-        class _Listener(dynamic_proxy(OnDismissListener)):
-            def onDismiss(self, dialog):
-                safe_call(listener, builder_self)
-
-        proxy = _Listener()
+        proxy = _proxy(_DISMISS, "onDismiss", lambda dialog: safe_call(listener, builder_self))
         self._proxies.append(proxy)
         _post(lambda: self._builder.setOnDismissListener(proxy))
         return self
 
-    def set_on_cancel_listener(self, listener=None):
-        from java import dynamic_proxy
-
-        if listener is None:
-            _post(lambda: self._builder.setOnCancelListener(None))
-            return self
-
-        OnCancelListener = _jclass("android.content.DialogInterface$OnCancelListener")
+    def set_on_cancel_listener(self, listener):
+        listener = _owned(listener)
         builder_self = self
-
-        class _Listener(dynamic_proxy(OnCancelListener)):
-            def onCancel(self, dialog):
-                safe_call(listener, builder_self)
-
-        proxy = _Listener()
+        proxy = _proxy(_CANCEL, "onCancel", lambda dialog: safe_call(listener, builder_self))
         self._proxies.append(proxy)
         _post(lambda: self._builder.setOnCancelListener(proxy))
         return self
 
     def set_on_back_button_listener(self, listener=None):
-        """Back-кнопка: колбэк получает (builder, which). None — сброс слушателя."""
-        proxy = self._button_proxy(listener)
+        """listener(builder, which), or listener(builder) if it takes one argument."""
+        if listener is None:
+            _post(lambda: self._builder.setOnBackButtonListener(None))
+            return self
+        builder_self = self
+        arity = _positional_arity(listener)
+        pass_which = arity is None or arity >= 2
+        listener = _owned(listener)
+
+        def _on_back(dialog, which):
+            if pass_which:
+                safe_call(listener, builder_self, which)
+            else:
+                safe_call(listener, builder_self)
+
+        proxy = _proxy(_BUTTON, "onClick", _on_back)
+        self._proxies.append(proxy)
         _post(lambda: self._builder.setOnBackButtonListener(proxy))
         return self
-
-    # docs-имя без «button»: тот же слушатель, просто короче.
-    set_on_back_listener = set_on_back_button_listener
 
     # ---- lifecycle ----
 
@@ -486,49 +489,60 @@ class AlertDialogBuilder:
         """Create the dialog (without showing it); returns self."""
         def _do():
             if self._dialog is None:
-                self._dialog = self._builder.create()
-                self._apply_pending_state()
+                builder = self._builder
+                if builder is None:
+                    from android_utils import log
+                    log(_RELEASED_MESSAGE)
+                    return
+                self._dialog = builder.create()
+                self._apply_cancel_flags()
+                self._apply_red_buttons()
         _run_sync(_do)
         return self
 
     def show(self):
         """Create (if needed) and show the dialog; returns self."""
         def _do():
-            if self._dialog is None:
-                self._dialog = self._builder.show()
-                self._apply_pending_state()
-            elif not self._dialog.isShowing():
-                self._dialog.show()
-                self._apply_pending_state()
+            dialog = self._dialog
+            if dialog is None:
+                builder = self._builder
+                if builder is None:
+                    from android_utils import log
+                    log(_RELEASED_MESSAGE)
+                    return
+                self._dialog = builder.show()
+                self._apply_cancel_flags()
+                self._apply_red_buttons()
+            elif not dialog.isShowing():
+                dialog.show()
+                self._apply_red_buttons()
         _run_sync(_do)
         return self
 
-    def _apply_pending_state(self):
-        """Флаги, выставленные до show(): Java их не видел, пока диалога не было."""
+    def _apply_cancel_flags(self):
         if self._cancelable is not None:
             self._dialog.setCancelable(self._cancelable)
         if self._canceled_on_touch_outside is not None:
             self._dialog.setCanceledOnTouchOutside(self._canceled_on_touch_outside)
-        if self._progress is not None:
-            self._dialog.setProgress(self._progress)
-        self._recolor_red_buttons()
 
     def dismiss(self):
-        if self._dialog is not None:
-            _post(self._dialog.dismiss)
+        dialog = self._dialog
+        if dialog is not None:
+            _post(dialog.dismiss)
         return self
 
     def get_dialog(self):
-        """Живой AlertDialog: как в upstream, диалог создаётся по запросу."""
-        if self._dialog is None:
-            self.create()
+        """The underlying AlertDialog, or None before create()/show()."""
         return self._dialog
 
-    def get_button(self, which):
+    def get_button(self, button_type=None, *, which=None):
         """The dialog's button View for a BUTTON_* id, or None."""
-        if self._dialog is None:
-            self.create()
+        if button_type is None:
+            button_type = which
+        dialog = self._dialog
+        if dialog is None or button_type is None:
+            return None
         try:
-            return self._dialog.getButton(int(which))
+            return dialog.getButton(int(button_type))
         except Exception:
             return None

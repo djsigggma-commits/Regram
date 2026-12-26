@@ -323,11 +323,13 @@ public final class VoskManager {
     }
 
     public static void delete(String code) {
-        VoskTranscriber.releaseModel();
         File dir = getModelDir(code);
-        if (dir != null) {
-            deleteRecursive(dir);
+        if (dir == null) {
+            VoskTranscriber.releaseModel();
+            return;
         }
+        new File(dir, READY_MARKER).delete();
+        VoskTranscriber.afterRelease(() -> deleteRecursive(dir));
     }
 
     private static void deleteRecursive(File file) {

@@ -1,0 +1,16 @@
+<resources>
+    <string name="RegramChatTools">Инструменты чата</string>
+    <string name="RegramChatStyle">Пузыри в этом чате</string>
+    <string name="RegramChatStyleHint">Настройки действуют только в этом чате на этом устройстве. «Авто» использует общие настройки. Чтобы убрать все изменения, нажмите «Сбросить», затем «Применить».</string>
+    <string name="RegramTemplates">Шаблоны ответов</string>
+    <string name="RegramNewTemplate">Новый шаблон</string>
+    <string name="RegramDeleteTemplate">Удалить этот шаблон?</string>
+    <string name="RegramTemplateTitle">Название шаблона</string>
+    <string name="RegramTemplateBody">Текст ответа</string>
+    <string name="RegramTemplateHint">Нажмите на шаблон для редактирования или удерживайте для удаления. Шаблоны хранятся на устройстве для текущего аккаунта. В чате выберите ⋮ → Инструменты чата → Шаблоны ответов. После вставки текст станет обычным черновиком, который Telegram может синхронизировать. Автоматической отправки нет.</string>
+    <string name="RegramTemplateVars">{name} — имя собеседника или название чата\n{date} — сегодняшняя дата\n{time} — местное время</string>
+    <string name="RegramTemplateInvalid">Укажите название и текст ответа. Если шаблон изменился, откройте его заново.</string>
+    <string name="RegramManageTemplates">Управление шаблонами</string>
+    <string name="RegramInsertTemplate">Вставить в черновик</string>
+    <string name="RegramTemplateUnavailable">Не удалось вставить шаблон. Проверьте длину сообщения и попробуйте ещё раз.</string>
+</resources>

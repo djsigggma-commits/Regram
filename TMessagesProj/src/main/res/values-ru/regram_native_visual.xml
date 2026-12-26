@@ -34,12 +34,4 @@
     <string name="RegramMentionChats">Каналы и группы</string>
     <string name="RegramMentionBots">Боты</string>
     <string name="RegramMentionInfo">Аватары у упоминаний в сообщениях и подписях к медиа. Используются пользователи и чаты, уже известные текущему аккаунту, без запросов поиска и перехода к другим аккаунтам. Спойлеры и код исключены. Текст, копирование и позиции сущностей не изменяются. Отключите исходный плагин MentionAvatars. Добавлен режим «Вместо @» из MentionAvatars 1.1.3 от @limeplug.</string>
-    <string name="RegramPlayerColor">Свой цвет плеера</string>
-    <string name="RegramPlayerPreset">Пресет</string>
-    <string name="RegramPlayerHex">Свой цвет (HEX)</string>
-    <string name="RegramPlayerInvalidHex">Введите #RGB или #RRGGBB</string>
-    <string name="RegramPlayerInfo">Встроенный Player Color 1.3 от @neptuniy237. Палитра мини-плеера и полного плеера, с обложкой и без неё. Отключите исходный плагин Player Color. Обновится при следующем событии плеера: паузе или смене трека.</string>
-    <string-array name="RegramPlayerColorPresets">
-        <item>Свой цвет (HEX)</item><item>Красный</item><item>Розовый</item><item>Фиолетовый</item><item>Индиго</item><item>Синий</item><item>Бирюзовый</item><item>Зелёный</item><item>Лайм</item><item>Жёлтый</item><item>Оранжевый</item><item>Коричневый</item><item>Серый</item>
-    </string-array>
 </resources>

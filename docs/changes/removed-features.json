@@ -1,0 +1,148 @@
+{
+  "base_commit": "b6659fcb8ca165b7bd1d90f51cdd54429948ab5d",
+  "features_removed": [
+    "Telegram WebSocket bypass",
+    "Regram Player Color override",
+    "Channel plugin pack installer and startup prompt"
+  ],
+  "modified": [
+    {
+      "path": "TMessagesProj/build.gradle",
+      "before_sha256": "f216b3763f4cc0b3e635777b54eb1a1152245ea15160959f37598bddf280b52c",
+      "sha256": "e7ecaf4e8c821ddd2891ad2fcab2edaec534aaaa198bd1b4296f8f494b820e9d"
+    },
+    {
+      "path": "TMessagesProj/jni/TgNetWrapper.cpp",
+      "before_sha256": "2c25a82b08e315476a6ae534c2290ad5b81c78bb8ffe691356ea5fbfe4d3f298",
+      "sha256": "4f6c770f8c1e4b38af62ac76d49de2ef7d058292055da4f89addd815812d81bf"
+    },
+    {
+      "path": "TMessagesProj/jni/tgnet/Connection.cpp",
+      "before_sha256": "596f450745e40c4c8e19cf31b6a3e49ebd818cdc4e3a35b31ff723f86808db37",
+      "sha256": "a0a673b782f0f725a6e5fa201bef844e822d8795e46b6074298f16b1f04dfd1f"
+    },
+    {
+      "path": "TMessagesProj/jni/tgnet/ConnectionSocket.cpp",
+      "before_sha256": "261b107691c6401929945df9e99b2472da3bb438d06d8bb9cafea4ad7937edee",
+      "sha256": "559187c4ae90fd328d6611cd4ee26f0006fd529381b39ad0531fcd0c1806959a"
+    },
+    {
+      "path": "TMessagesProj/jni/tgnet/ConnectionSocket.h",
+      "before_sha256": "0b665ca5a2cc009e4cdaea768c07cdf69f33fb515d977643d375afa6065d18d4",
+      "sha256": "2251a08a551b49df62a2dc1f50ba4a16199b80e2e3fea658d7076d81bd8e71ab"
+    },
+    {
+      "path": "TMessagesProj/jni/tgnet/ConnectionsManager.cpp",
+      "before_sha256": "dd959140997d1083ad332ae642a0066c71d242b83b8806c10bfed3c25f2c0f8c",
+      "sha256": "19d17595a73b2ca2e23383427e94122ce06e96987df7ef5c1756b6008832b0ae"
+    },
+    {
+      "path": "TMessagesProj/jni/tgnet/ConnectionsManager.h",
+      "before_sha256": "9ac344c222c41ca13e79344f21427e0d16e8a6aab257f935249569362db7e20d",
+      "sha256": "0faaf844ad8ce1fd8ae3f06a6c7972b7b5bd22bdb9abf3ca560ee37add5db51c"
+    },
+    {
+      "path": "TMessagesProj/src/main/assets/regram/default-settings.json",
+      "before_sha256": "3bec34097ef00ac4338784558473859adc0d7d3ed36de11ad5a80851b45fd2c5",
+      "sha256": "26e015dbf959957141cf3c32cccd7d5e07f969e108a0150feaefbe655837a805"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/player/PlayerColors.java",
+      "before_sha256": "a33a072c320392617d1d775b39683f593bd51e300f45367dc0409ddd702780fb",
+      "sha256": "6427c51823e9e03fbb44166a29bb05dc4117283f04b8b78d116073611fbe9894"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/PluginsConstants.java",
+      "before_sha256": "b74cbf75270631db01978d8bfbe4e5cc2d9a94bde4a1f10e29587abf9f6e9138",
+      "sha256": "eb9071ad813c0b0c69ce4cd8ed8d43bb4f0cdd74a5594ff80525a71913dbcf33"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/PluginsActivity.java",
+      "before_sha256": "1a7039cd08c98eb6c537e55ff270223fc5def4c1f894b2f02454462520e53fb2",
+      "sha256": "7e787ebd0947f17aa677f9b2de643ca40565c0b2d339fce2f8cd8ef29098a911"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/NativeVisualSettingsActivity.java",
+      "before_sha256": "558f1d8967352dd000ce5a23709c5cf7f58acdea48318a6510fc4ad64b70ac30",
+      "sha256": "d9941211f3437f1df829dcb9d4bee1a136f5d53d6d33c98133449319491d180a"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/RegramFeaturesActivity.java",
+      "before_sha256": "5400dac92390294c76eacc37e12bf6ccda4c9b47bfae5041780838815577be3b",
+      "sha256": "38c278cbe6e092674d26d4f90e53249b6c292818af0dd6f5f95e4a645da8ba9f"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java",
+      "before_sha256": "3ea13eddab1585667a60c991f374e75138b77ae5331d9b162b1ea68a0ca3a0df",
+      "sha256": "1353802c62860422a1f820bb75f23c905ca703f0794f20c809af6879d1681c95"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java",
+      "before_sha256": "6895cd14eeeeb06e0479dd7b6971c7cde884ae7d18bce567b07c1e95b4d2651d",
+      "sha256": "7725731079ae29eb8b86e168af8dc177a0e6e2161358a3f0fc03835f536cea3c"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/tw/nekomimi/nekogram/NekoConfig.java",
+      "before_sha256": "1960e5e5380e556bb805ce8b8f18090f0af613d24663dbf2fa2a3bb9ade0f1ec",
+      "sha256": "03c79e33caa0dfe2a6fb62276d531af8f8ce564a392163ab095c2a9451633f65"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru-rRU/strings_regram.xml",
+      "before_sha256": "c00c313610fc8fccc8f2ad545cf59678c1445453df8834a1ea9e6b77bb82f3d3",
+      "sha256": "318e29ed01b3e6faca40bec3f5a5da274d3caa24d5a8e2bc7c63ce09f907cb03"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_native_visual.xml",
+      "before_sha256": "c7ccf78c2bababd84324684817122d8ba3b23d0a8e56210eb2a750dea1c2a009",
+      "sha256": "2a4aba1ab292b1e11ec1e39ff8e49ef5c88931a2744808fee12b0940def7d9d0"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_native_visual.xml",
+      "before_sha256": "86d810a0dff763cd81df6f1cb572d402a6c7168dc4a30266f8e3ca6e0fef3341",
+      "sha256": "7bd2f60484f64970550f0bdd8de8f30aed96d371fc2a283b3a532867af93a2bb"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/strings_regram.xml",
+      "before_sha256": "7653f3a9989b6b93208bb395e6acf2b78bfc0c4984135cc8844360e0b90f0407",
+      "sha256": "60e42ad5d9e4f9558f0fabddff44432698a76ff85d1a373f6e89de38f1a60e41"
+    }
+  ],
+  "deleted": [
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/player/PlayerColorOverride.java",
+      "before_sha256": "96041f8180646060844976b82e92d89563955f3816262eff0878d9ec8744e55b"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/RecommendedPluginsInstaller.java",
+      "before_sha256": "0a78e4805bb6b10508e82840f780c2bb651b5e0087874421bb5febb0f6eb9b85"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/plugins/ui/RecommendedPluginsPrompt.java",
+      "before_sha256": "43156cf2e0cc6d6e2d036a2bde4d011ca23850d832082ff6203fc195f0cb4059"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/app/regram/settings/TelegramWebSocketSettingsActivity.java",
+      "before_sha256": "bf857f8d4f521ef04467faa4104da7b9a99fea02620ed9970f8d733868a64225"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/tgnet/TelegramWebSocketTransport.java",
+      "before_sha256": "00edab250fd4008f23501b401b0aefff354961805327406c7ac2269914228f38"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/tgnet/WebSocketPacketFramer.java",
+      "before_sha256": "6170110c61b4918ab2fd7680d611434862f41169cd23de47b55d2672ceba8633"
+    },
+    {
+      "path": "TMessagesProj/src/main/java/org/telegram/tgnet/WebSocketWarmPool.java",
+      "before_sha256": "5cd91ee85b84d49d594260d105196fbe3265b756ffe23d2e0537de7baadbb51e"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values/regram_websocket.xml",
+      "before_sha256": "dd7c880460eb25a3f6adf503922ce8e136767372faf62697d12a291f5bf9349c"
+    },
+    {
+      "path": "TMessagesProj/src/main/res/values-ru/regram_websocket.xml",
+      "before_sha256": "a0e40cd1b774b23b474c060ee30f507fc28967ced509ae23f3f7f34f5a6daa0c"
+    }
+  ]
+}

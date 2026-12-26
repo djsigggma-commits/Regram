@@ -47,12 +47,21 @@ public final class PluginSinkGate {
 
     private static volatile boolean installed;
 
+    private static volatile long javaThreadIdLimit;
+
     /**
      * Защита от рекурсии. Проверка внутри хука сама трогает классы и настройки,
      * а значит снова попадает в {@code loadClass} — без флага это бесконечный
      * спуск на первом же отказе.
      */
     private static final ThreadLocal<Boolean> INSIDE = new ThreadLocal<>();
+
+    private static final InheritableThreadLocal<Boolean> JAVA_STARTED = new InheritableThreadLocal<Boolean>() {
+        @Override
+        protected Boolean childValue(Boolean parentValue) {
+            return Boolean.TRUE;
+        }
+    };
 
     /**
      * Классы, недоступные плагину ни при каких разрешениях.
@@ -66,6 +75,8 @@ public final class PluginSinkGate {
     private static final String[] DENIED_CLASSES = {
             "java.lang.ProcessBuilder",
             "java.lang.Process",
+            "java.lang.ProcessImpl",
+            "java.lang.UNIXProcess",
             "app.regram.plugins.PluginPermissions",
             "app.regram.plugins.PluginTrustLevel",
             "app.regram.plugins.PluginGrantStore",
@@ -79,6 +90,12 @@ public final class PluginSinkGate {
             "app.regram.plugins.files.FilesControllerJava",
             "app.regram.plugins.intents.IntentsDispatcher",
             "app.regram.plugins.menus.MenusController",
+            "libcore.io.",
+            "sun.nio.fs.",
+    };
+
+    private static final String[] RAW_IO_CLASSES = {
+            "android.system.Os",
     };
 
     /**
@@ -99,6 +116,7 @@ public final class PluginSinkGate {
             "dalvik.system.BaseDexClassLoader",
             "java.security.KeyStore",
             "android.security.keystore.",
+            "org.mvel2.",
     };
 
     /** Классы, требующие разрешения network. */
@@ -108,12 +126,14 @@ public final class PluginSinkGate {
             "java.net.HttpURLConnection",
             "java.net.URLConnection",
             "java.net.DatagramSocket",
+            "java.net.MulticastSocket",
             "java.net.ServerSocket",
             "javax.net.ssl.",
             "okhttp3.",
             "org.apache.http.",
             "java.nio.channels.SocketChannel",
             "java.nio.channels.DatagramChannel",
+            "java.nio.channels.ServerSocketChannel",
     };
 
     private PluginSinkGate() {
@@ -127,6 +147,9 @@ public final class PluginSinkGate {
         if (installed) {
             return;
         }
+        if (javaThreadIdLimit == 0) {
+            javaThreadIdLimit = new Thread().getId();
+        }
         if (!app.regram.plugins.xposed.XposedHooks.ensureReady()) {
             FileLog.w("PluginSinkGate: Aliuhook unavailable, Java-side gate is off");
             return;
@@ -139,12 +162,17 @@ public final class PluginSinkGate {
         ok += hookNativeLoad();
         ok += hookNetwork(URL.class, "openConnection", "open a network connection");
         ok += hookNetwork(Socket.class, "connect", "connect to the network");
+        ok += hookNetwork(java.net.DatagramSocket.class, "send", "send network data");
+        ok += hookNetworkByName("sun.nio.ch.SocketChannelImpl", "connect", "connect to the network");
+        ok += hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "connect", "connect to the network");
+        ok += hookNetworkByName("sun.nio.ch.DatagramChannelImpl", "send", "send network data");
         ok += hookOverlayWindows();
         ok += hookClassResolution();
         ok += hookMessengerSinks();
         ok += hookGrantStore();
         ok += hookPythonCallbacks();
         ok += hookFileSinks();
+        ok += hookMessageDatabase();
         FileLog.d("PluginSinkGate: " + ok + " hooks installed");
     }
 
@@ -191,6 +219,11 @@ public final class PluginSinkGate {
                 }
             }
         });
+    }
+
+    private static int hookNetworkByName(String className, String methodName, String what) {
+        final Class<?> owner = classForName(className);
+        return owner == null ? 0 : hookNetwork(owner, methodName, what);
     }
 
     /**
@@ -249,9 +282,15 @@ public final class PluginSinkGate {
             }
 
             private void checkClass(String pluginId, String name, MethodHookParam param) {
+                if (isInsideWebViewFramework()) {
+                    return;
+                }
                 String event = param.method == null ? "loadClass" : param.method.getName();
                 for (String denied : DENIED_CLASSES) {
-                    if (name.equals(denied)) {
+                    if (matchesClassName(name, denied)) {
+                        if (denied.endsWith(".") && !calledFromPython(null, null)) {
+                            return;
+                        }
                         StringBuilder trace = new StringBuilder();
                         trace.append("DENY ").append(pluginId).append(' ').append(name).append('\n');
                         for (StackTraceElement element : Thread.currentThread().getStackTrace()) {
@@ -273,6 +312,21 @@ public final class PluginSinkGate {
                         }
                         return;
                     }
+                }
+                for (String raw : RAW_IO_CLASSES) {
+                    if (!matchesClassName(name, raw)) {
+                        continue;
+                    }
+                    if (!calledFromPython(null, null)) {
+                        return;
+                    }
+                    if (!PluginPermissions.check(pluginId, PluginPermissions.HOOKS)) {
+                        deny(pluginId, event, "native", name,
+                                "missing the 'hooks' permission", param);
+                    } else {
+                        PluginAuditJournal.record(pluginId, event, "native", name, true);
+                    }
+                    return;
                 }
                 for (String prefix : NETWORK_CLASSES) {
                     if (!matchesClassName(name, prefix)) {
@@ -357,32 +411,67 @@ public final class PluginSinkGate {
      * из своего загрузчика, а вызов идёт из обычного метода.
      */
     private static String allowNativeLoadReason(XC_MethodHook.MethodHookParam param) {
+        final StackTraceElement[] stack = Thread.currentThread().getStackTrace();
+        boolean firstNonInfraChecked = false;
+        for (StackTraceElement element : stack) {
+            if (isInfrastructureFrame(element)) {
+                continue;
+            }
+            String cls = element.getClassName();
+            if (cls.startsWith("com.chaquo.python.")) {
+                if (!firstNonInfraChecked) {
+                    return null;
+                }
+                break;
+            }
+            firstNonInfraChecked = true;
+            if ("<clinit>".equals(element.getMethodName())) {
+                return "static initializer of " + cls;
+            }
+            if (cls.startsWith("android.webkit.")) {
+                return "webview " + cls;
+            }
+        }
         final Object[] args = param.args;
         final Class<?>[] types = param.method instanceof Method
                 ? ((Method) param.method).getParameterTypes() : null;
         if (args != null) {
             for (int i = 0; i < args.length; i++) {
                 if (args[i] instanceof Class) {
-                    if (((Class<?>) args[i]).getClassLoader() == null) {
+                    if (isBootClassLoader(((Class<?>) args[i]).getClassLoader())) {
                         return "platform class " + ((Class<?>) args[i]).getName();
                     }
-                    break;
-                }
-                if (args[i] instanceof ClassLoader) {
-                    break;
-                }
-                if (args[i] == null && types != null && i < types.length
+                } else if (args[i] instanceof ClassLoader) {
+                    if (isBootClassLoader((ClassLoader) args[i])) {
+                        return "boot class loader";
+                    }
+                } else if (args[i] == null && types != null && i < types.length
                         && ClassLoader.class.isAssignableFrom(types[i])) {
                     return "boot class loader";
                 }
             }
         }
+        return null;
+    }
+
+    private static boolean isBootClassLoader(ClassLoader loader) {
+        return loader == null || "java.lang.BootClassLoader".equals(loader.getClass().getName());
+    }
+
+    private static boolean isInsideWebViewFramework() {
         for (StackTraceElement element : Thread.currentThread().getStackTrace()) {
-            if ("<clinit>".equals(element.getMethodName())) {
-                return "static initializer of " + element.getClassName();
+            if (isInfrastructureFrame(element)) {
+                continue;
+            }
+            String cls = element.getClassName();
+            if (cls.startsWith("com.chaquo.python.")) {
+                return false;
+            }
+            if (cls.startsWith("android.webkit.")) {
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
     /**
@@ -444,6 +533,13 @@ public final class PluginSinkGate {
             protected void beforeHookedMethod(MethodHookParam param) {
                 if (param.args == null || param.args.length == 0) {
                     return;
+                }
+                if ("getSharedPreferences".equals(param.method.getName()) && sessionPrefs(param) != null) {
+                    checkPath("ContextImpl.getSharedPreferences", "read app settings", false,
+                            PluginSinkGate::sessionPrefs, param);
+                    if (param.hasThrowable()) {
+                        return;
+                    }
                 }
                 String settingsOwner = foreignSettingsOwner(param.args[0]);
                 if (!PluginGrantStore.isStore(param.args[0]) && settingsOwner == null) {
@@ -511,6 +607,11 @@ public final class PluginSinkGate {
                                 return;
                             }
                             try {
+                                if (isInsideWebViewFramework()) {
+                                    PluginAuditJournal.record(pluginId, "loadDex", "native",
+                                            className + " (webview)", true);
+                                    return;
+                                }
                                 if (PluginPermissions.check(pluginId, PluginPermissions.HOOKS)) {
                                     PluginAuditJournal.record(pluginId, "loadDex", "native",
                                             className, true, className.equals("dalvik.system.PathClassLoader")
@@ -929,31 +1030,53 @@ public final class PluginSinkGate {
         int count = 0;
         Class<?> ioBridge = classForName("libcore.io.IoBridge");
         if (ioBridge != null) {
-            count += hookPathSink(ioBridge, "open", "open a file", p -> arg(p, 0));
+            count += hookOpenSink(ioBridge, "open", "open a file", p -> arg(p, 0));
         }
         count += hookPathSink(java.io.File.class, "delete", "delete a file", p -> p.thisObject);
-        count += hookPathSink(java.io.File.class, "renameTo", "rename a file", p -> p.thisObject);
+        count += hookOpenSink(java.io.File.class, "renameTo", "rename a file",
+                p -> new Object[]{p.thisObject, arg(p, 0)});
         Class<?> os = classForName("android.system.Os");
         if (os != null) {
-            count += hookPathSink(os, "open", "open a file", p -> arg(p, 0));
+            count += hookOpenSink(os, "open", "open a file", p -> arg(p, 0));
             count += hookPathSink(os, "remove", "delete a file", p -> arg(p, 0));
-            count += hookPathSink(os, "rename", "rename a file", p -> arg(p, 0));
+            count += hookOpenSink(os, "rename", "rename a file", p -> new Object[]{arg(p, 0), arg(p, 1)});
+            count += hookOpenSink(os, "link", "link a file", p -> new Object[]{arg(p, 0), arg(p, 1)});
+            count += hookOpenSink(os, "symlink", "link a file",
+                    p -> new Object[]{linkTarget(arg(p, 0), arg(p, 1)), arg(p, 1)});
+            count += hookDeny(os, "execv", "replace the process image", "process");
+            count += hookDeny(os, "execve", "replace the process image", "process");
         }
         Class<?> pfd = classForName("android.os.ParcelFileDescriptor");
         if (pfd != null) {
-            count += hookPathSink(pfd, "open", "open a file", p -> arg(p, 0));
+            count += hookOpenSink(pfd, "open", "open a file", p -> arg(p, 0));
+        }
+        Class<?> nio = classForName("sun.nio.fs.UnixNativeDispatcher");
+        if (nio != null) {
+            unixExceptionConstructor = findUnixExceptionConstructor();
+            count += hookOpenSink(nio, "open", "open a file", p -> arg(p, 0));
+            count += hookOpenSink(nio, "openat", "open a file", p -> pathAt(arg(p, 0), arg(p, 1)));
+            count += hookOpenSink(nio, "fopen", "open a file", p -> arg(p, 0));
+            count += hookOpenSink(nio, "link", "link a file", p -> new Object[]{arg(p, 0), arg(p, 1)});
+            count += hookOpenSink(nio, "symlink", "link a file",
+                    p -> new Object[]{linkTarget(arg(p, 0), arg(p, 1)), arg(p, 1)});
+            count += hookOpenSink(nio, "rename", "rename a file", p -> new Object[]{arg(p, 0), arg(p, 1)});
+            count += hookOpenSink(nio, "renameat", "rename a file",
+                    p -> new Object[]{pathAt(arg(p, 0), arg(p, 1)), pathAt(arg(p, 2), arg(p, 3))});
+            count += hookPathSink(nio, "unlink", "delete a file", p -> arg(p, 0));
+            count += hookPathSink(nio, "unlinkat", "delete a file", p -> pathAt(arg(p, 0), arg(p, 1)));
         }
         Class<?> sqlite = classForName("android.database.sqlite.SQLiteDatabase");
         if (sqlite != null) {
-            count += hookPathSink(sqlite, "openDatabase", "open a database", p -> arg(p, 0));
-            count += hookPathSink(sqlite, "openOrCreateDatabase", "open a database", p -> arg(p, 0));
+            count += hookOpenSink(sqlite, "openDatabase", "open a database", p -> arg(p, 0));
+            count += hookOpenSink(sqlite, "openOrCreateDatabase", "open a database", p -> arg(p, 0));
+            count += hookSqliteAttach(sqlite);
         }
         Class<?> appSqlite = classForName("org.telegram.SQLite.SQLiteDatabase");
         if (appSqlite != null) {
             try {
                 for (java.lang.reflect.Constructor<?> constructor : appSqlite.getDeclaredConstructors()) {
                     app.regram.plugins.xposed.HookGate.prewarm(constructor);
-                    XposedBridge.hookMethod(constructor, pathHook("SQLiteDatabase", "open a database", p -> arg(p, 0)));
+                    XposedBridge.hookMethod(constructor, pathHook("SQLiteDatabase", "open a database", true, p -> arg(p, 0)));
                     count++;
                 }
             } catch (Throwable t) {
@@ -962,14 +1085,198 @@ public final class PluginSinkGate {
         }
         Class<?> context = classForName("android.app.ContextImpl");
         if (context != null) {
-            count += hookPathSink(context, "openOrCreateDatabase", "open a database", p -> contextDatabase(p));
+            count += hookOpenSink(context, "openOrCreateDatabase", "open a database", p -> contextDatabase(p));
             count += hookPathSink(context, "deleteDatabase", "delete a database", p -> contextDatabase(p));
             count += hookPathSink(context, "deleteFile", "delete a file", p -> contextFile(p));
-            count += hookPathSink(context, "openFileInput", "open a file", p -> contextFile(p));
-            count += hookPathSink(context, "openFileOutput", "open a file", p -> contextFile(p));
-            count += hookPathSink(context, "getSharedPreferences", "read app settings", p -> sessionPrefs(p));
+            count += hookOpenSink(context, "openFileInput", "open a file", p -> contextFile(p));
+            count += hookOpenSink(context, "openFileOutput", "open a file", p -> contextFile(p));
         }
         return count;
+    }
+
+    private static final String[] MESSAGE_STORAGE_READS = {
+            "getMessage",
+            "getMessages",
+            "getMessagesInternal",
+            "getMessageWithCustomParamsOnlyInternal",
+            "getEphemeralMessages",
+            "getEphemeralMessagesInternal",
+            "searchSavedByTag",
+            "getWidgetDialogs",
+            "loadTopics",
+    };
+
+    private static final String[] MESSAGE_CONTROLLER_READS = {
+            "loadMessages",
+    };
+
+    private static final String[] SQLITE_DATABASE_ACCESS = {
+            "queryFinalized",
+            "executeFast",
+            "executeInt",
+            "tableExists",
+            "beginTransaction",
+            "commitTransaction",
+            "close",
+    };
+
+    private static volatile java.lang.reflect.Field storageInstances;
+
+    private static volatile java.lang.reflect.Field storageDatabase;
+
+    private static int hookMessageDatabase() {
+        int count = 0;
+        XC_MethodHook reads = directMessageReadHook();
+        Class<?> storage = classForName("org.telegram.messenger.MessagesStorage");
+        if (storage != null) {
+            count += hookPublic(storage, MESSAGE_STORAGE_READS, reads);
+        }
+        Class<?> controller = classForName("org.telegram.messenger.MessagesController");
+        if (controller != null) {
+            count += hookPublic(controller, MESSAGE_CONTROLLER_READS, reads);
+        }
+        Class<?> database = classForName("org.telegram.SQLite.SQLiteDatabase");
+        if (database != null) {
+            count += hookPublic(database, SQLITE_DATABASE_ACCESS, messageDatabaseHook(false));
+        }
+        Class<?> statement = classForName("org.telegram.SQLite.SQLitePreparedStatement");
+        if (statement != null) {
+            XC_MethodHook construction = messageDatabaseHook(true);
+            try {
+                for (java.lang.reflect.Constructor<?> constructor : statement.getDeclaredConstructors()) {
+                    app.regram.plugins.xposed.HookGate.prewarm(constructor);
+                    XposedBridge.hookMethod(constructor, construction);
+                    count++;
+                }
+            } catch (Throwable t) {
+                FileLog.e("PluginSinkGate: cannot hook " + statement.getName(), t);
+            }
+        }
+        return count;
+    }
+
+    private static XC_MethodHook directMessageReadHook() {
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                String pluginId = enterCheck();
+                if (pluginId == null) {
+                    return;
+                }
+                try {
+                    if (!directFromPython()) {
+                        return;
+                    }
+                    String event = memberEvent(param);
+                    if (PluginPermissions.check(pluginId, PluginPermissions.MESSAGES_READ, event)) {
+                        PluginAuditJournal.record(pluginId, event, "messages", describe(param), true);
+                        return;
+                    }
+                    denySilently(pluginId, event, "messages", describe(param),
+                            "missing the '" + PluginPermissions.MESSAGES_READ + "' permission", param);
+                } finally {
+                    leaveCheck();
+                }
+            }
+        };
+    }
+
+    private static XC_MethodHook messageDatabaseHook(boolean constructor) {
+        return new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (PluginRuntime.current() == null && !PluginRuntime.isPythonActive()) {
+                    return;
+                }
+                String pluginId = enterCheck(false);
+                if (pluginId == null) {
+                    return;
+                }
+                try {
+                    if (PluginPermissions.has(pluginId, PluginPermissions.MESSAGES_READ)) {
+                        return;
+                    }
+                    Object sql = constructor ? arg(param, 1)
+                            : "tableExists".equals(param.method.getName()) ? null : arg(param, 0);
+                    String target = isMessageDatabase(constructor ? arg(param, 0) : param.thisObject)
+                            ? MESSAGE_DATABASE : attachesDatabase(sql) ? "ATTACH" : null;
+                    if (target == null
+                            || (PluginPermissions.has(pluginId, PluginPermissions.HOOKS) && !directFromPython())) {
+                        return;
+                    }
+                    String event = memberEvent(param);
+                    PluginPermissions.check(pluginId, PluginPermissions.MESSAGES_READ, event);
+                    PluginAuditJournal.record(pluginId, event, "messages", target, false, callerStack());
+                    refuseFileAccess(param, target);
+                } finally {
+                    leaveCheck();
+                }
+            }
+        };
+    }
+
+    private static String memberEvent(XC_MethodHook.MethodHookParam param) {
+        return param.method.getDeclaringClass().getSimpleName() + "."
+                + (param.method instanceof Method ? param.method.getName() : "<init>");
+    }
+
+    private static boolean isMessageDatabase(Object database) {
+        if (database == null) {
+            return false;
+        }
+        try {
+            java.lang.reflect.Field instances = storageInstances;
+            java.lang.reflect.Field handle = storageDatabase;
+            if (instances == null || handle == null) {
+                instances = org.telegram.messenger.MessagesStorage.class.getDeclaredField("Instance");
+                instances.setAccessible(true);
+                handle = org.telegram.messenger.MessagesStorage.class.getDeclaredField("database");
+                handle.setAccessible(true);
+                storageDatabase = handle;
+                storageInstances = instances;
+            }
+            Object[] all = (Object[]) instances.get(null);
+            if (all == null) {
+                return false;
+            }
+            for (Object one : all) {
+                if (one != null && handle.get(one) == database) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private static boolean attachesDatabase(Object sql) {
+        if (!(sql instanceof String)) {
+            return false;
+        }
+        String text = (String) sql;
+        int length = text.length();
+        int at = 0;
+        while (at < length) {
+            if (Character.isWhitespace(text.charAt(at)) || text.charAt(at) == ';') {
+                at++;
+            } else if (text.startsWith("--", at)) {
+                int end = text.indexOf('\n', at);
+                at = end < 0 ? length : end + 1;
+            } else if (text.startsWith("/*", at)) {
+                int end = text.indexOf("*/", at + 2);
+                at = end < 0 ? length : end + 2;
+            } else {
+                break;
+            }
+        }
+        int end = at + "attach".length();
+        return text.regionMatches(true, at, "attach", 0, "attach".length())
+                && (end == length || !isSqlWordChar(text.charAt(end)));
+    }
+
+    private static boolean isSqlWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
     private static Object arg(XC_MethodHook.MethodHookParam param, int index) {
@@ -1005,39 +1312,360 @@ public final class PluginSinkGate {
     }
 
     private static int hookPathSink(Class<?> owner, String methodName, String what, PathOf pathOf) {
-        return hookAll(owner, methodName, pathHook(owner.getSimpleName() + "." + methodName, what, pathOf));
+        return hookAll(owner, methodName, pathHook(owner.getSimpleName() + "." + methodName, what, false, pathOf));
     }
 
-    private static XC_MethodHook pathHook(String event, String what, PathOf pathOf) {
+    private static int hookOpenSink(Class<?> owner, String methodName, String what, PathOf pathOf) {
+        return hookAll(owner, methodName, pathHook(owner.getSimpleName() + "." + methodName, what, true, pathOf));
+    }
+
+    private static XC_MethodHook pathHook(String event, String what, boolean guardsAppSecrets, PathOf pathOf) {
         return new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
+                checkPath(event, what, guardsAppSecrets, pathOf, param);
+            }
+        };
+    }
+
+    private static boolean appThreadOutsidePlugins() {
+        return PluginRuntime.current() == null && !PluginRuntime.isPythonActive()
+                && Boolean.TRUE.equals(JAVA_STARTED.get());
+    }
+
+    private static void checkPath(String event, String what, boolean guardsAppSecrets, PathOf pathOf,
+                                  XC_MethodHook.MethodHookParam param) {
+        if (appThreadOutsidePlugins()) {
+            return;
+        }
+        if (guardsAppSecrets && refuseAppSecret(event, pathOf, param)) {
+            return;
+        }
+        String pluginId = enterCheck();
+        if (pluginId == null) {
+            return;
+        }
+        try {
+            Object target = pathOf.path(param);
+            if (target == null || !directFromPython()) {
+                return;
+            }
+            Object[] targets = target instanceof Object[] ? (Object[]) target : new Object[]{target};
+            final boolean write = isWriteAccess(param);
+            for (Object one : targets) {
+                if (one == null) {
+                    continue;
+                }
+                String path = one instanceof java.io.File
+                        ? ((java.io.File) one).getAbsolutePath() : String.valueOf(one);
+                String permission = PythonPluginsEngine.getInstance().pathPermission(pluginId, path, write);
+                if (permission == null) {
+                    continue;
+                }
+                if (PluginPermissions.check(pluginId, permission)) {
+                    PluginAuditJournal.record(pluginId, event, "files", path, true);
+                    continue;
+                }
+                deny(pluginId, event, "files", path,
+                        what + " outside its folder needs the '" + permission + "' permission", param);
+                return;
+            }
+        } finally {
+            leaveCheck();
+        }
+    }
+
+    private static int hookSqliteAttach(Class<?> sqlite) {
+        XC_MethodHook hook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (appThreadOutsidePlugins() || param.args == null) {
+                    return;
+                }
+                String sql = null;
+                for (Object one : param.args) {
+                    if (one instanceof String) {
+                        sql = (String) one;
+                        break;
+                    }
+                }
+                if (sql == null || !sql.toUpperCase(java.util.Locale.ROOT).contains("ATTACH")) {
+                    return;
+                }
                 String pluginId = enterCheck();
                 if (pluginId == null) {
                     return;
                 }
                 try {
-                    Object target = pathOf.path(param);
-                    if (target == null || !directFromPython()) {
+                    String event = "SQLiteDatabase." + param.method.getName();
+                    String detail = sql.length() > 200 ? sql.substring(0, 200) : sql;
+                    if (PluginPermissions.check(pluginId, PluginPermissions.HOOKS)) {
+                        PluginAuditJournal.record(pluginId, event, "files", detail, true);
                         return;
                     }
-                    String path = target instanceof java.io.File
-                            ? ((java.io.File) target).getAbsolutePath() : String.valueOf(target);
-                    String permission = PythonPluginsEngine.getInstance().pathPermission(pluginId, path);
-                    if (permission == null) {
-                        return;
-                    }
-                    if (PluginPermissions.check(pluginId, permission)) {
-                        PluginAuditJournal.record(pluginId, event, "files", path, true);
-                        return;
-                    }
-                    deny(pluginId, event, "files", path,
-                            what + " outside its folder needs the '" + permission + "' permission", param);
+                    deny(pluginId, event, "files", detail,
+                            "attaching another database needs the 'hooks' permission", param);
                 } finally {
                     leaveCheck();
                 }
             }
         };
+        return hookAll(sqlite, "execSQL", hook)
+                + hookAll(sqlite, "rawQuery", hook)
+                + hookAll(sqlite, "rawQueryWithFactory", hook)
+                + hookAll(sqlite, "compileStatement", hook);
+    }
+
+    private static boolean isWriteAccess(XC_MethodHook.MethodHookParam param) {
+        if (!(param.method instanceof java.lang.reflect.Method)) {
+            return true;
+        }
+        switch (param.method.getName()) {
+            case "open":
+                if (param.method.getDeclaringClass() == android.os.ParcelFileDescriptor.class) {
+                    Object mode = arg(param, 1);
+                    return !(mode instanceof Integer) || ((Integer) mode & (android.os.ParcelFileDescriptor.MODE_WRITE_ONLY
+                            | android.os.ParcelFileDescriptor.MODE_CREATE | android.os.ParcelFileDescriptor.MODE_TRUNCATE
+                            | android.os.ParcelFileDescriptor.MODE_APPEND)) != 0;
+                }
+                return openFlagsWrite(arg(param, 1));
+            case "openat":
+                return openFlagsWrite(arg(param, 2));
+            case "fopen": {
+                Object mode = arg(param, 1);
+                if (!(mode instanceof String)) {
+                    return true;
+                }
+                String text = (String) mode;
+                return text.indexOf('w') >= 0 || text.indexOf('a') >= 0 || text.indexOf('+') >= 0;
+            }
+            case "openDatabase": {
+                Object flags = arg(param, 2);
+                return !(flags instanceof Integer)
+                        || ((Integer) flags & android.database.sqlite.SQLiteDatabase.OPEN_READONLY) == 0;
+            }
+            case "openFileInput":
+            case "getSharedPreferences":
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    private static boolean openFlagsWrite(Object flags) {
+        if (!(flags instanceof Integer)) {
+            return true;
+        }
+        return ((Integer) flags & (android.system.OsConstants.O_WRONLY | android.system.OsConstants.O_RDWR
+                | android.system.OsConstants.O_CREAT | android.system.OsConstants.O_TRUNC
+                | android.system.OsConstants.O_APPEND)) != 0;
+    }
+
+    private static final String SESSION_FILE = "tgnet.dat";
+
+    private static final String MESSAGE_DATABASE = "cache4.db";
+
+    private static final int AT_FDCWD = -100;
+
+    private static volatile String appDataDirName;
+
+    private static volatile java.lang.reflect.Constructor<?> unixExceptionConstructor;
+
+    private static boolean refuseAppSecret(String event, PathOf pathOf, XC_MethodHook.MethodHookParam param) {
+        Object target;
+        try {
+            target = pathOf.path(param);
+        } catch (Throwable t) {
+            return false;
+        }
+        if (target instanceof Object[]) {
+            for (Object one : (Object[]) target) {
+                if (refuseAppSecretPath(event, one, param)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return refuseAppSecretPath(event, target, param);
+    }
+
+    private static boolean refuseAppSecretPath(String event, Object target, XC_MethodHook.MethodHookParam param) {
+        String raw = target instanceof java.io.File ? ((java.io.File) target).getPath() : pathText(target);
+        if (raw == null || !mayNameAppSecret(raw)) {
+            return false;
+        }
+        String path = canonicalPath(raw);
+        String permission = appSecretPermission(path);
+        if (permission == null || Boolean.TRUE.equals(INSIDE.get())) {
+            return false;
+        }
+        String pluginId = enterCheck();
+        if (pluginId == null) {
+            if (!PluginPermissions.HOOKS.equals(permission) || PluginPermissions.isUnsafeMode()) {
+                return false;
+            }
+            FileLog.w("PluginSinkGate: denied " + event + " of " + path + " outside any plugin");
+            refuseFileAccess(param, path);
+            return true;
+        }
+        try {
+            if (PluginPermissions.check(pluginId, permission)) {
+                PluginAuditJournal.record(pluginId, event, "files", path, true);
+                return false;
+            }
+            PluginAuditJournal.record(pluginId, event, "files", path, false, callerStack());
+            FileLog.w("PluginSinkGate: denied " + event + " of " + path + " to plugin " + pluginId
+                    + " — missing the '" + permission + "' permission");
+            refuseFileAccess(param, path);
+            return true;
+        } finally {
+            leaveCheck();
+        }
+    }
+
+    private static boolean mayNameAppSecret(String raw) {
+        return raw.endsWith(SESSION_FILE) || raw.contains(MESSAGE_DATABASE)
+                || raw.contains("/proc/") || raw.contains("/fd/") || !raw.startsWith("/");
+    }
+
+    private static String canonicalPath(String raw) {
+        try {
+            return (raw.startsWith("/") ? new java.io.File(raw) : new java.io.File("/proc/self/cwd", raw))
+                    .getCanonicalPath();
+        } catch (Throwable t) {
+            return raw;
+        }
+    }
+
+    private static String appSecretPermission(String path) {
+        java.io.File file = new java.io.File(path);
+        String name = file.getName();
+        String permission = SESSION_FILE.equals(name) ? PluginPermissions.HOOKS
+                : name.startsWith(MESSAGE_DATABASE) ? PluginPermissions.MESSAGES_READ : null;
+        if (permission == null) {
+            return null;
+        }
+        java.io.File dir = file.getParentFile();
+        if (dir != null && isAccountDir(dir.getName())) {
+            dir = dir.getParentFile();
+        }
+        if (dir == null || !"files".equals(dir.getName())) {
+            return null;
+        }
+        String dataDir = appDataDirName();
+        java.io.File parent = dir.getParentFile();
+        return dataDir == null || (parent != null && dataDir.equals(parent.getName())) ? permission : null;
+    }
+
+    private static boolean isAccountDir(String name) {
+        int prefix = "account".length();
+        if (name.length() <= prefix || !name.startsWith("account")) {
+            return false;
+        }
+        for (int i = prefix; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String appDataDirName() {
+        String name = appDataDirName;
+        if (name == null) {
+            try {
+                android.content.Context context = org.telegram.messenger.ApplicationLoader.applicationContext;
+                if (context != null) {
+                    name = new java.io.File(context.getApplicationInfo().dataDir).getName();
+                    appDataDirName = name;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return name;
+    }
+
+    private static void refuseFileAccess(XC_MethodHook.MethodHookParam param, String path) {
+        String message = path + ": EACCES (Permission denied)";
+        String owner = param.method.getDeclaringClass().getName();
+        String method = param.method.getName();
+        if (owner.equals("android.system.Os")) {
+            param.setThrowable(new android.system.ErrnoException(method, android.system.OsConstants.EACCES));
+        } else if (owner.equals("sun.nio.fs.UnixNativeDispatcher")) {
+            param.setThrowable(unixDenial(message));
+        } else if (owner.startsWith("org.telegram.SQLite.")) {
+            param.setThrowable(new org.telegram.SQLite.SQLiteException(message));
+        } else if (owner.equals("java.io.File")) {
+            param.setResult(Boolean.FALSE);
+        } else if (owner.startsWith("android.database.sqlite.") || method.equals("openOrCreateDatabase")) {
+            param.setThrowable(new android.database.sqlite.SQLiteCantOpenDatabaseException(message));
+        } else {
+            param.setThrowable(new java.io.FileNotFoundException(message));
+        }
+    }
+
+    private static Throwable unixDenial(String message) {
+        java.lang.reflect.Constructor<?> constructor = unixExceptionConstructor;
+        if (constructor != null) {
+            try {
+                return (Throwable) constructor.newInstance(android.system.OsConstants.EACCES);
+            } catch (Throwable ignored) {
+            }
+        }
+        return new java.io.FileNotFoundException(message);
+    }
+
+    private static java.lang.reflect.Constructor<?> findUnixExceptionConstructor() {
+        Class<?> type = classForName("sun.nio.fs.UnixException");
+        if (type == null) {
+            return null;
+        }
+        try {
+            java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor(int.class);
+            constructor.setAccessible(true);
+            return constructor;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String pathText(Object path) {
+        return path instanceof byte[] ? new String((byte[]) path, java.nio.charset.StandardCharsets.UTF_8)
+                : path == null ? null : String.valueOf(path);
+    }
+
+    private static Object pathAt(Object dfd, Object path) {
+        String text = pathText(path);
+        if (text == null || text.startsWith("/") || !(dfd instanceof Integer) || (Integer) dfd == AT_FDCWD) {
+            return text;
+        }
+        return "/proc/self/fd/" + dfd + "/" + text;
+    }
+
+    private static Object linkTarget(Object target, Object link) {
+        String text = pathText(target);
+        if (text == null || text.startsWith("/") || link == null) {
+            return text;
+        }
+        java.io.File parent = new java.io.File(pathText(link)).getParentFile();
+        return parent == null ? text : new java.io.File(parent, text).getPath();
+    }
+
+    private static boolean calledFromPython(String skipClass, String skipMethod) {
+        boolean skipped = skipClass == null;
+        for (StackTraceElement element : Thread.currentThread().getStackTrace()) {
+            if (isInfrastructureFrame(element)) {
+                continue;
+            }
+            if (!skipped && skipClass.equals(element.getClassName())
+                    && skipMethod.equals(element.getMethodName())) {
+                skipped = true;
+                continue;
+            }
+            return element.getClassName().startsWith("com.chaquo.python.");
+        }
+        return true;
     }
 
     private static boolean directFromPython() {
@@ -1181,6 +1809,31 @@ public final class PluginSinkGate {
         }
     }
 
+    public static boolean allowSessionPreferences() {
+        if (!installed || (PluginRuntime.current() == null && !PluginRuntime.isPythonActive())) {
+            return true;
+        }
+        String pluginId = enterCheck(false);
+        if (pluginId == null) {
+            return true;
+        }
+        try {
+            if (!calledFromPython("org.telegram.messenger.UserConfig", "getPreferences")) {
+                return true;
+            }
+            if (PluginPermissions.check(pluginId, PluginPermissions.HOOKS)) {
+                PluginAuditJournal.record(pluginId, "UserConfig.getPreferences", "files", "userconfig", true);
+                return true;
+            }
+            PluginAuditJournal.record(pluginId, "UserConfig.getPreferences", "files", "userconfig", false);
+            FileLog.w("PluginSinkGate: skipped UserConfig.getPreferences for plugin " + pluginId
+                    + " — missing the '" + PluginPermissions.HOOKS + "' permission");
+            return false;
+        } finally {
+            leaveCheck();
+        }
+    }
+
     public static String callingPlugin() {
         if (PluginRuntime.current() == null && !PluginRuntime.isPythonActive() && !calledFromNative()) {
             return null;
@@ -1252,22 +1905,48 @@ public final class PluginSinkGate {
         INSIDE.remove();
     }
 
+    static void seedThreadOrigin() {
+        if (JAVA_STARTED.get() == null) {
+            JAVA_STARTED.set(Boolean.FALSE);
+        }
+    }
+
     private static boolean calledFromNative() {
+        Boolean javaStarted = JAVA_STARTED.get();
+        if (Boolean.TRUE.equals(javaStarted)) {
+            return false;
+        }
+        if (javaStarted == null) {
+            JAVA_STARTED.set(Boolean.FALSE);
+        }
         Thread thread = Thread.currentThread();
         if (thread.getClass() != Thread.class) {
             return false;
         }
         android.os.Looper main = android.os.Looper.getMainLooper();
         if (main != null && main.getThread() == thread) {
+            JAVA_STARTED.set(Boolean.TRUE);
             return false;
         }
         StackTraceElement[] stack = thread.getStackTrace();
         for (StackTraceElement element : stack) {
             if (!isInfrastructureFrame(element)) {
+                if (startedByJava(thread, stack)) {
+                    JAVA_STARTED.set(Boolean.TRUE);
+                }
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean startedByJava(Thread thread, StackTraceElement[] stack) {
+        long limit = javaThreadIdLimit;
+        if (limit == 0 || thread.getId() >= limit || stack.length == 0) {
+            return false;
+        }
+        StackTraceElement bottom = stack[stack.length - 1];
+        return "java.lang.Thread".equals(bottom.getClassName()) && "run".equals(bottom.getMethodName());
     }
 
     private static boolean isInfrastructureFrame(StackTraceElement element) {
@@ -1322,6 +2001,23 @@ public final class PluginSinkGate {
             }
         } catch (Throwable t) {
             FileLog.e("PluginSinkGate: cannot enumerate " + owner.getName() + "." + methodName, t);
+            return 0;
+        }
+        return hookMembers(targets, hook);
+    }
+
+    private static int hookPublic(Class<?> owner, String[] methodNames, XC_MethodHook hook) {
+        List<Member> targets = new ArrayList<>();
+        try {
+            for (Method method : owner.getDeclaredMethods()) {
+                int modifiers = method.getModifiers();
+                if (java.lang.reflect.Modifier.isPublic(modifiers) && !java.lang.reflect.Modifier.isNative(modifiers)
+                        && !method.isSynthetic() && java.util.Arrays.asList(methodNames).contains(method.getName())) {
+                    targets.add(method);
+                }
+            }
+        } catch (Throwable t) {
+            FileLog.e("PluginSinkGate: cannot enumerate " + owner.getName(), t);
             return 0;
         }
         return hookMembers(targets, hook);
@@ -1418,12 +2114,17 @@ public final class PluginSinkGate {
 
     private static boolean isGatedClassName(String name) {
         for (String denied : DENIED_CLASSES) {
-            if (name.equals(denied)) {
+            if (matchesClassName(name, denied)) {
                 return true;
             }
         }
         for (String loader : CODE_LOADING_CLASSES) {
             if (matchesClassName(name, loader)) {
+                return true;
+            }
+        }
+        for (String raw : RAW_IO_CLASSES) {
+            if (matchesClassName(name, raw)) {
                 return true;
             }
         }

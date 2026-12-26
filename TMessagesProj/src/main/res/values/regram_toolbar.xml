@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RegramToolbarSettings">Chat cards and floating toolbar</string>
+    <string name="RegramRoundedDialogCards">Rounded chat cards</string>
+    <string name="RegramRoundedDialogCardsInfo">Background only. Row sizes and spacing stay the same.</string>
+    <string name="RegramDialogCardRadius">Card rounding</string>
+    <string name="RegramFloatingToolbar">Floating Toolbar</string>
+    <string name="RegramFloatingToolbarInfo">Replaces the current tab bar. Turning this off restores your previous style. The hidden navigation mode still takes priority.</string>
+    <string name="RegramToolbarShowFab">Show FAB</string>
+    <string name="RegramToolbarShowFabInfo">Show the action button only on the Chats tab.</string>
+    <string name="RegramToolbarHaptics">Haptic feedback</string>
+    <string name="RegramToolbarHapticsInfo">A light tick when switching tabs.</string>
+    <string name="RegramToolbarPreview">Preview</string>
+    <string name="RegramToolbarPanelScale">Toolbar size</string>
+    <string name="RegramToolbarFabScale">FAB size</string>
+    <string name="RegramToolbarRound">Toolbar rounding</string>
+    <string name="RegramToolbarRoundInfo">Fully rounded at 100%, square at 0%. No restart needed.</string>
+    <string name="RegramToolbarFabAction">FAB action</string>
+    <string name="RegramToolbarNewChat">New chat</string>
+    <string name="RegramToolbarFabShape">FAB shape</string>
+    <string name="RegramToolbarShapeInfo">Tap a shape to apply it to the action button.</string>
+</resources>

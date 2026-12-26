@@ -17,21 +17,22 @@ def properties():
 def test_telegram_release_version_and_monotonic_android_code():
     props = properties()
     gradle = (ROOT / 'TMessagesProj/build.gradle').read_text()
-    assert props['REGRAM_VERSION'] == '13.2.2'
-    assert props['APP_VERSION_NAME'] == '13.2.2'
+    assert props['REGRAM_VERSION'] == '13.4.6'
+    assert props['APP_VERSION_NAME'] == '13.4.6'
     assert props['REGRAM_LEGACY_VERSION'] == '1.4.8.9'
     parts = [int(part) for part in props['REGRAM_VERSION'].split('.')]
     major, minor, patch, revision = (parts + [0] * 4)[:4]
     code = major * 1000000 + minor * 10000 + patch * 100 + revision
-    assert code == 13020200
-    assert code > 13010101  # Previous shipped release.
+    assert code == 13040600
+    assert code > 13040300  # Previous base: Telegram 13.4.3.
     assert code > 1040809  # Last shipped version in the old scheme.
     assert "def verName = project.findProperty('REGRAM_VERSION')" in gradle
     assert 'def verCode = major * 1000000 + minor * 10000 + patch * 100 + revision' in gradle
     assert 'minor > 99 || patch > 99 || revision > 99' in gradle
     assert 2099 * 1000000 + 99 * 10000 + 99 * 100 + 99 <= 2100000000
     assert 'def officialVer = APP_VERSION_NAME' in gradle
-    assert "verName != officialVer && !verName.startsWith(officialVer + '.')" in gradle
+    assert 'major != baseParts[0] || minor != baseParts[1]' in gradle
+    assert 'patch * 100 + revision < baseParts[2] * 100 + baseParts[3]' in gradle
     assert "buildConfigField 'String', 'REGRAM_LEGACY_VERSION'" in gradle
     assert 'versionName verName' in gradle
     assert 'versionCode verCode' in gradle
@@ -70,7 +71,7 @@ class TextUtils { static boolean isEmpty(String s) { return s == null || s.isEmp
 public class VersionLabelCheck {
 %s
     public static void main(String[] args) {
-        String expected = "13.2.2";
+        String expected = "13.4.6";
         if (!expected.equals(buildVersionString())) throw new AssertionError(buildVersionString());
         BuildVars.BUILD_COMMIT_ID = "c83765c";
         if (!expected.equals(buildVersionString())) throw new AssertionError();

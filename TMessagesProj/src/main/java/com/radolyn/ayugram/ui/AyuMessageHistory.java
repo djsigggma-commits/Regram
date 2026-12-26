@@ -41,7 +41,6 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -82,8 +81,12 @@ public class AyuMessageHistory extends NekoDelegateFragment {
     private static final int OPTION_SAVE_TO_DOWNLOADS = 7;
     private static final int OPTION_TRANSLATE = 8;
     private final MessageObject messageObject;
-    private List<EditedMessage> messages;
+    private List<EditedMessage> messages = new ArrayList<>();
+    private final ArrayList<MessageObject> allMessageObjects = new ArrayList<>();
     private final ArrayList<MessageObject> messageObjects = new ArrayList<>();
+    private int loadGeneration;
+    private boolean isLoading;
+    private boolean initialLoadDone;
     private int rowCount;
     private RecyclerListView listView;
     private TextView emptyView;
@@ -97,7 +100,7 @@ public class AyuMessageHistory extends NekoDelegateFragment {
 
     public AyuMessageHistory(MessageObject messageObject) {
         this.messageObject = messageObject;
-        updateHistory();
+        loadHistoryAsync();
     }
 
     private void checkInsets() {
@@ -111,29 +114,60 @@ public class AyuMessageHistory extends NekoDelegateFragment {
         return windowInsetsStateHolder.getCurrentNavigationBarInset();
     }
 
-    private void updateHistory() {
-        messages = AyuMessagesController.getInstance().getRevisions(getUserConfig().clientUserId, messageObject.messageOwner.dialog_id, messageObject.messageOwner.id);
-        if (messages == null) {
-            messages = new ArrayList<>();
-        }
-        cacheAttachmentFileNames();
-        applySearchFilter();
-    }
-
-    private void cacheAttachmentFileNames() {
-        File attachmentsDir = AyuMessagesController.attachmentsPath;
-        if (attachmentsDir.exists()) {
-            cachedAttachmentFileNames = attachmentsDir.list();
-        } else {
-            cachedAttachmentFileNames = null;
-        }
+    private void loadHistoryAsync() {
+        final int generation = ++loadGeneration;
+        isLoading = true;
+        final long userId = getUserConfig().clientUserId;
+        final long dialogId = messageObject.messageOwner.dialog_id;
+        final int msgId = messageObject.messageOwner.id;
+        final int currentAccount = getCurrentAccount();
+        Utilities.globalQueue.postRunnable(() -> {
+            List<EditedMessage> result = AyuMessagesController.getInstance().getRevisions(userId, dialogId, msgId);
+            final List<EditedMessage> loaded = result != null ? result : new ArrayList<>();
+            boolean needsAttachments = false;
+            for (EditedMessage edited : loaded) {
+                if (edited != null && (edited.documentType == AyuConstants.DOCUMENT_TYPE_FILE || edited.documentType == AyuConstants.DOCUMENT_TYPE_STORY || edited.documentType == AyuConstants.DOCUMENT_TYPE_PHOTO)) {
+                    needsAttachments = true;
+                    break;
+                }
+            }
+            final String[] attachmentNames = needsAttachments ? AyuMessagesController.attachmentsPath.list() : null;
+            final ArrayList<MessageObject> builtObjects = new ArrayList<>(loaded.size());
+            for (EditedMessage edited : loaded) {
+                MessageObject built = null;
+                if (edited != null) {
+                    try {
+                        built = createMessageObject(edited, currentAccount, attachmentNames);
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+                builtObjects.add(built);
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (isFinished || generation != loadGeneration) {
+                    return;
+                }
+                messages = loaded;
+                cachedAttachmentFileNames = attachmentNames;
+                allMessageObjects.clear();
+                allMessageObjects.addAll(builtObjects);
+                isLoading = false;
+                boolean firstLoad = !initialLoadDone;
+                initialLoadDone = true;
+                applySearchFilter();
+                if (firstLoad && listView != null && rowCount > 0 && TextUtils.isEmpty(searchQuery)) {
+                    listView.scrollToPosition(rowCount - 1);
+                }
+            });
+        });
     }
 
     @Override
     public View createView(Context context) {
         long dialogId = messageObject.messageOwner.dialog_id;
         var peer = getMessagesController().getUserOrChat(dialogId);
-        int currentAccount = UserConfig.selectedAccount;
+        int currentAccount = getCurrentAccount();
 
         String name = switch (peer) {
             case null -> getString(R.string.EditsHistoryMenuText);
@@ -269,29 +303,26 @@ public class AyuMessageHistory extends NekoDelegateFragment {
 
     private void applySearchFilter() {
         filteredMessages.clear();
-        if (TextUtils.isEmpty(searchQuery)) {
-            filteredMessages.addAll(messages);
-        } else {
-            String q = searchQuery.toLowerCase();
-            for (EditedMessage edited : messages) {
+        messageObjects.clear();
+        boolean noQuery = TextUtils.isEmpty(searchQuery);
+        String q = noQuery ? null : searchQuery.toLowerCase();
+        for (int i = 0; i < messages.size(); i++) {
+            EditedMessage edited = messages.get(i);
+            if (!noQuery) {
                 if (edited == null) {
                     continue;
                 }
-                if (!TextUtils.isEmpty(edited.text) && edited.text.toLowerCase().contains(q)) {
-                    filteredMessages.add(edited);
+                boolean matches = !TextUtils.isEmpty(edited.text) && edited.text.toLowerCase().contains(q)
+                        || edited.mediaPath != null && edited.mediaPath.toLowerCase().contains(q)
+                        || edited.fwdName != null && edited.fwdName.toLowerCase().contains(q);
+                if (!matches) {
                     continue;
-                }
-                if (edited.mediaPath != null && edited.mediaPath.toLowerCase().contains(q)) {
-                    filteredMessages.add(edited);
-                    continue;
-                }
-                if (edited.fwdName != null && edited.fwdName.toLowerCase().contains(q)) {
-                    filteredMessages.add(edited);
                 }
             }
+            filteredMessages.add(edited);
+            messageObjects.add(i < allMessageObjects.size() ? allMessageObjects.get(i) : null);
         }
         rowCount = filteredMessages.size();
-        rebuildMessageObjects();
         notifyAdapterDataChanged();
         updateEmptyView();
     }
@@ -309,15 +340,15 @@ public class AyuMessageHistory extends NekoDelegateFragment {
     }
 
     private void updateEmptyView(boolean delayIfEmpty) {
-        showEmptyViewRunnable = updateListEmptyView(() -> emptyView, () -> listView, rowCount == 0, delayIfEmpty, showEmptyViewRunnable, () -> showEmptyViewRunnable = null);
+        showEmptyViewRunnable = updateListEmptyView(() -> emptyView, () -> listView, !isLoading && rowCount == 0, delayIfEmpty, showEmptyViewRunnable, () -> showEmptyViewRunnable = null);
     }
 
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 
-        NotificationCenter.getInstance(UserConfig.selectedAccount).addObserver(this, AyuConstants.MESSAGE_EDITED_NOTIFICATION);
-        NotificationCenter.getInstance(UserConfig.selectedAccount).addObserver(this, NotificationCenter.voiceTranscriptionUpdate);
+        getNotificationCenter().addObserver(this, AyuConstants.MESSAGE_EDITED_NOTIFICATION);
+        getNotificationCenter().addObserver(this, NotificationCenter.voiceTranscriptionUpdate);
 
         return true;
     }
@@ -326,8 +357,8 @@ public class AyuMessageHistory extends NekoDelegateFragment {
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
 
-        NotificationCenter.getInstance(UserConfig.selectedAccount).removeObserver(this, AyuConstants.MESSAGE_EDITED_NOTIFICATION);
-        NotificationCenter.getInstance(UserConfig.selectedAccount).removeObserver(this, NotificationCenter.voiceTranscriptionUpdate);
+        getNotificationCenter().removeObserver(this, AyuConstants.MESSAGE_EDITED_NOTIFICATION);
+        getNotificationCenter().removeObserver(this, NotificationCenter.voiceTranscriptionUpdate);
         if (scrimPopupWindow != null) {
             scrimPopupWindow.dismiss();
             scrimPopupWindow = null;
@@ -357,10 +388,7 @@ public class AyuMessageHistory extends NekoDelegateFragment {
             var messageId = (int) args[1];
 
             if (dialogId == messageObject.messageOwner.dialog_id && messageId == messageObject.messageOwner.id) {
-                updateHistory();
-                if (listView != null && listView.getAdapter() != null) {
-                    listView.getAdapter().notifyDataSetChanged();
-                }
+                loadHistoryAsync();
             }
         } else if (id == NotificationCenter.voiceTranscriptionUpdate) {
             handleVoiceTranscriptionUpdate(args);
@@ -466,11 +494,17 @@ public class AyuMessageHistory extends NekoDelegateFragment {
             final int pos = position;
             cell.setOnClickListener(v1 -> {
                 if (option == OPTION_DELETE) {
-                    EditedMessage edited = filteredMessages.get(pos);
-                    Utilities.globalQueue.postRunnable(() -> AyuMessagesController.getInstance().deleteRevision(edited.fakeId));
                     if (pos >= 0 && pos < filteredMessages.size()) {
+                        EditedMessage edited = filteredMessages.get(pos);
+                        AyuMessagesController.getInstance().deleteRevision(edited.fakeId);
                         filteredMessages.remove(pos);
-                        messages.remove(edited);
+                        int allIndex = messages.indexOf(edited);
+                        if (allIndex >= 0) {
+                            messages.remove(allIndex);
+                            if (allIndex < allMessageObjects.size()) {
+                                allMessageObjects.remove(allIndex);
+                            }
+                        }
                         if (pos < messageObjects.size()) {
                             messageObjects.remove(pos);
                         }
@@ -677,11 +711,15 @@ public class AyuMessageHistory extends NekoDelegateFragment {
                 if (position >= 0 && position < messageObjects.size()) {
                     msg = messageObjects.get(position);
                     if (msg == null) {
-                        msg = createMessageObject(editedMessage);
+                        msg = createMessageObject(editedMessage, getCurrentAccount(), cachedAttachmentFileNames);
                         messageObjects.set(position, msg);
+                        int allIndex = messages.indexOf(editedMessage);
+                        if (allIndex >= 0 && allIndex < allMessageObjects.size()) {
+                            allMessageObjects.set(allIndex, msg);
+                        }
                     }
                 } else {
-                    msg = createMessageObject(editedMessage);
+                    msg = createMessageObject(editedMessage, getCurrentAccount(), cachedAttachmentFileNames);
                 }
 
                 ayuMessageDetailCell.setAyuDelegate(AyuMessageHistory.this);
@@ -697,8 +735,7 @@ public class AyuMessageHistory extends NekoDelegateFragment {
         }
     }
 
-    private MessageObject createMessageObject(EditedMessage editedMessage) {
-        int currentAccount = getCurrentAccount();
+    private MessageObject createMessageObject(EditedMessage editedMessage, int currentAccount, String[] fileNames) {
         var msg = new TLRPC.TL_message();
         AyuMessageUtils.map(editedMessage, msg, currentAccount);
         AyuMessageUtils.mapMedia(editedMessage, msg, currentAccount);
@@ -728,38 +765,37 @@ public class AyuMessageHistory extends NekoDelegateFragment {
                 msg.media.document = messageObject.messageOwner.media.document;
                 localFileFound = true;
             } else { // try to find local file for media that was saved
-                File localFile = findSavedMedia(editedMessage);
+                File localFile = findSavedMedia(editedMessage, fileNames);
                 if (localFile != null) {
                     updateDocumentMediaWithLocalFile(msg, localFile, editedMessage);
                     localFileFound = true;
                 }
             }
         } else if (editedMessage.documentType == AyuConstants.DOCUMENT_TYPE_STORY) {
-            File localFile = findSavedMedia(editedMessage);
+            File localFile = findSavedMedia(editedMessage, fileNames);
             if (localFile != null) {
                 updateStoryMediaWithLocalFile(msg, localFile);
                 localFileFound = true;
             }
         } else if (editedMessage.documentType == AyuConstants.DOCUMENT_TYPE_PHOTO) {
-            File localFile = findSavedMedia(editedMessage);
+            File localFile = findSavedMedia(editedMessage, fileNames);
             if (localFile != null) {
                 updatePhotoMediaWithLocalFile(msg, localFile);
                 localFileFound = true;
             }
         }
-        MessageObject messageObj = new MessageObject(getCurrentAccount(), msg, false, true);
+        MessageObject messageObj = new MessageObject(currentAccount, msg, false, true);
         if (localFileFound && msg.attachPath != null) {
             messageObj.attachPathExists = true;
         }
         return messageObj;
     }
 
-    private File findSavedMedia(EditedMessage editedMessage) {
+    private File findSavedMedia(EditedMessage editedMessage, String[] fileNames) {
         File attachmentsDir = AyuMessagesController.attachmentsPath;
         if (!attachmentsDir.exists() && !attachmentsDir.mkdirs()) {
             return null;
         }
-        String[] fileNames = cachedAttachmentFileNames;
         if (fileNames == null) {
             return null;
         }
@@ -911,7 +947,8 @@ public class AyuMessageHistory extends NekoDelegateFragment {
                 TLRPC.TL_documentAttributeVideo videoAttr = new TLRPC.TL_documentAttributeVideo();
                 videoAttr.supports_streaming = true;
                 // extract video dimensions and duration from file
-                try (MediaMetadataRetriever retriever = new MediaMetadataRetriever()) {
+                MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                try {
                     retriever.setDataSource(filePath);
                     String width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
                     String height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
@@ -927,6 +964,11 @@ public class AyuMessageHistory extends NekoDelegateFragment {
                     }
                 } catch (Exception e) {
                     FileLog.e(e);
+                } finally {
+                    try {
+                        retriever.release();
+                    } catch (Throwable ignore) {
+                    }
                 }
                 mediaDocument.document.attributes.add(videoAttr);
             }
@@ -941,13 +983,6 @@ public class AyuMessageHistory extends NekoDelegateFragment {
             }
         }
         msg.media = mediaDocument;
-    }
-
-    private void rebuildMessageObjects() {
-        messageObjects.clear();
-        for (int i = 0; i < filteredMessages.size(); i++) {
-            messageObjects.add(createMessageObject(filteredMessages.get(i)));
-        }
     }
 
     @SuppressLint("NotifyDataSetChanged")

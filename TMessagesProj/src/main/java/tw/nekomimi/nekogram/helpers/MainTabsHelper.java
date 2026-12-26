@@ -67,27 +67,75 @@ public final class MainTabsHelper {
         return 0;
     }
 
-    public static int getContactsPosition() {
-        return 1;
-    }
+    // Logical slots, not fragment indices. Contacts/Feed/News and Calls/Settings are alternatives.
+    public static final String DEFAULT_ORDER = "csmpu"; // contacts, settings, music, profile, plugins
+    private static volatile String order = DEFAULT_ORDER;
 
-    public static int getCallsOrSettingsPosition() {
-        return hasContactsOrFeedTab() ? 2 : 1;
-    }
-
-    public static int getProfilePosition() {
-        if (isProfileTabHidden()) {
-            return -1;
+    public static String setOrder(String candidate) {
+        if (candidate == null || candidate.length() != DEFAULT_ORDER.length()) candidate = DEFAULT_ORDER;
+        for (int i = 0; i < DEFAULT_ORDER.length(); i++) {
+            if (candidate.indexOf(DEFAULT_ORDER.charAt(i)) < 0) candidate = DEFAULT_ORDER;
         }
-        return hasContactsOrFeedTab() ? 3 : 2;
+        order = candidate;
+        return candidate;
+    }
+
+    public static String order() { return order; }
+
+    public static boolean visible(char slot) {
+        return switch (slot) {
+            case 'c' -> hasContactsOrFeedTab();
+            case 's' -> true;
+            case 'm' -> isMusicTabShown();
+            case 'p' -> !isProfileTabHidden();
+            case 'u' -> !isPluginsTabHidden();
+            default -> false;
+        };
+    }
+
+    // Also returns the insertion point for a hidden Contacts slot during live feed changes.
+    private static int position(char slot) {
+        String current = order;
+        int result = 1;
+        for (int i = 0; i < current.length(); i++) {
+            char other = current.charAt(i);
+            if (other == slot) return result;
+            if (visible(other)) result++;
+        }
+        return -1;
+    }
+
+    public static int getContactsPosition() { return position('c'); }
+
+    public static int getCallsOrSettingsPosition() { return position('s'); }
+
+    public static int getProfilePosition() { return isProfileTabHidden() ? -1 : position('p'); }
+
+    public static boolean isMusicTabShown() {
+        return AppearanceConfig.showMusicTab();
+    }
+
+    public static int getMusicPosition() {
+        return isMusicTabShown() ? position('m') : -1;
+    }
+
+    public static boolean isPluginsTabHidden() {
+        return NaConfig.INSTANCE.getMainTabsHidePlugins().Bool();
+    }
+
+    public static int getPluginsPosition() {
+        return isPluginsTabHidden() ? -1 : position('u');
     }
 
     public static int getFragmentsCount() {
-        int count = MainTabsActivity.TABS_COUNT;
+        int count = MainTabsActivity.TABS_COUNT + (isMusicTabShown() ? 1 : 0);
         if (!hasContactsOrFeedTab()) {
             count--;
         }
         if (isProfileTabHidden()) {
+            count--;
+        }
+        if (isPluginsTabHidden()) {
             count--;
         }
         return count;

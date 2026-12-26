@@ -192,15 +192,23 @@ def test_service_latches_at_start_and_all_call_engines_bind_actual_devices():
     assert 'BluetoothMediaAudio.hasBluetoothOutput() ? 2 : 1' in toggle
     assert 'if (BluetoothMediaAudio.isActive()) return;' in method(service, 'public void switchToSpeaker()')
     assert 'BluetoothMediaAudio.devicesChanged();' in method(service, 'private void checkUpdateBluetoothHeadset()')
-    for track in (VOIP / 'AudioTrackJNI.java', JAVA / 'org/webrtc/voiceengine/WebRtcAudioTrack.java'):
-        assert 'BluetoothMediaAudio.bindPlayback(audioTrack)' in track.read_text()
-        assert 'BluetoothMediaAudio.playbackAttributes(' in track.read_text()
-    for record in (VOIP / 'AudioRecordJNI.java', JAVA / 'org/webrtc/voiceengine/WebRtcAudioRecord.java'):
-        text = record.read_text()
-        assert 'BluetoothMediaAudio.bindMicrophone(audioRecord)' in text
-        assert 'BluetoothMediaAudio.recordingSource(' in text
-    voice_record = (JAVA / 'org/webrtc/voiceengine/WebRtcAudioRecord.java').read_text()
-    assert 'captureType == 0 && !org.telegram.messenger.voip.BluetoothMediaAudio.bindMicrophone' in voice_record
+    track = (VOIP / 'AudioTrackJNI.java').read_text()
+    assert 'BluetoothMediaAudio.bindPlayback(audioTrack)' in track
+    assert 'BluetoothMediaAudio.playbackAttributes(' in track
+    record = (VOIP / 'AudioRecordJNI.java').read_text()
+    assert 'BluetoothMediaAudio.bindMicrophone(audioRecord)' in record
+    assert 'BluetoothMediaAudio.recordingSource(' in record
+    # WebRTC 159 moved to a library module: host routing crosses an explicit delegate.
+    sdk = ROOT / 'TMessagesProj_Modules/webrtc/src/main/java/org/webrtc/audio'
+    assert 'AudioDeviceRoutingHooks.bindPlayback(audioTrack)' in (sdk / 'WebRtcAudioTrack.java').read_text()
+    assert '!AudioDeviceRoutingHooks.bindMicrophone(audioRecord)' in (sdk / 'WebRtcAudioRecord.java').read_text()
+    device = (VOIP / 'CallAudioDevice.java').read_text()
+    assert 'BluetoothMediaAudio.bindMicrophone(record)' in device
+    assert 'BluetoothMediaAudio.bindPlayback(track)' in device
+    assert 'BluetoothMediaAudio.playbackAttributes(playoutUsage)' in device
+    assert 'BluetoothMediaAudio.recordingSource(' in device
+    assert 'if (BluetoothMediaAudio.isActive()) mode = MODE_JAVA;' in device
+    assert not list((JAVA / 'org/webrtc/voiceengine').glob('*.java'))
     manager = (VOIP / 'VoipAudioManager.java').read_text()
     for signature in ('public void startBluetooth()', 'public void stopBluetooth()', 'public void setBluetoothOn(boolean on)'):
         assert 'BluetoothMediaAudio.isActive()' in method(manager, signature)
@@ -208,7 +216,10 @@ def test_service_latches_at_start_and_all_call_engines_bind_actual_devices():
         assert 'BluetoothMediaAudio.streamType(AudioManager.STREAM_VOICE_CALL)' in (JAVA / 'org/telegram/ui' / file).read_text()
 
 
-def test_hd_bluetooth_setting_defaults_off_and_is_navigable_and_localized():
+def test_hd_bluetooth_setting_enabled_by_profile_with_safe_fallback_and_localized():
+    import json
+    profile = json.loads((ROOT / 'TMessagesProj/src/main/assets/regram/default-settings.json').read_text())
+    assert profile['nkmrcfg']['RegramHdBluetoothCalls'] is True
     config = (JAVA / 'tw/nekomimi/nekogram/NekoConfig.java').read_text()
     assert 'regramHdBluetoothCalls = addConfig("RegramHdBluetoothCalls", configTypeBool, false)' in config
     hub = (JAVA / 'app/regram/settings/RegramFeaturesActivity.java').read_text()

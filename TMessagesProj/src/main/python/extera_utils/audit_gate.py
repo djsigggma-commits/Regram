@@ -105,6 +105,8 @@ _NATIVE = {
     "ctypes.set_errno": "set the native error code",
     "ctypes.get_last_error": "read the native error code",
     "ctypes.set_last_error": "set the native error code",
+    "sqlite3.enable_load_extension": "load a native library",
+    "sqlite3.load_extension": "load a native library",
 }
 
 # Разрешение network.
@@ -112,6 +114,8 @@ _NETWORK = {
     "socket.connect": "connect to the network",
     "socket.bind": "listen on a socket",
     "socket.sendto": "send network data",
+    "socket.sendmsg": "send network data",
+    "socket.getnameinfo": "resolve a host name",
     "socket.getaddrinfo": "resolve a host name",
     "socket.gethostbyname": "resolve a host name",
     "socket.gethostbyaddr": "resolve a host name",
@@ -125,7 +129,8 @@ _NETWORK = {
     "telnetlib.Telnet.open": "connect to the network",
 }
 
-# Разрешение files: доступ к базам данных приложения идёт мимо open()
+# Разрешение files (база сообщений — messages.read, файлы сессии — hooks):
+# доступ к базам данных приложения идёт мимо open()
 # (sqlite3 открывает файл сам, из C), поэтому событие своё.
 _DATABASE = {
     "sqlite3.connect": "open a database",
@@ -173,7 +178,7 @@ _JOURNAL_ONLY = frozenset({
 })
 
 _WATCHED = frozenset(set(_DENY_ALWAYS) | set(_NATIVE) | set(_NETWORK) | set(_FILES)
-                     | set(_DATABASE) | set(_JOURNAL_ONLY))
+                     | set(_DATABASE) | set(_JOURNAL_ONLY) | {"object.__getattr__"})
 
 # Категория для профиля плагина (что он вообще делал).
 _CATEGORY = {}
@@ -363,13 +368,10 @@ def _runtime_paths():
     return _runtime_prefixes
 
 
-def _is_runtime_file(path: Optional[str]) -> bool:
+def _is_runtime_file(path: Optional[str], canonical: bool = False) -> bool:
     if not path:
         return False
-    try:
-        target = os.path.realpath(path)
-    except Exception:
-        target = path
+    target = path if canonical else _canonical(path)
     if is_sensitive_app_path(target):
         return False
     for prefix in _runtime_paths():
@@ -393,31 +395,112 @@ def is_sensitive_app_path(path: Optional[str]) -> bool:
     return any(part in text for part in _SENSITIVE_DIRS)
 
 
-_SESSION_NAMES = ("tgnet.dat", "userconfing", "userconfig", "accounts_map.json", "passcode")
+_SESSION_NAMES = ("tgnet.dat", "userconfing", "userconfig", "accounts_map.json", "passcode",
+                  ".devserver_token")
 
 
-def is_session_credential_path(path: Optional[str]) -> bool:
-    if not path:
-        return False
+def _canonical(path) -> str:
     text = str(path)
     try:
-        text = os.path.realpath(text)
+        return os.path.realpath(text)
     except Exception:
-        pass
+        return text
+
+
+def is_session_credential_path(path: Optional[str], canonical: bool = False) -> bool:
+    if not path:
+        return False
+    text = str(path) if canonical else _canonical(path)
     name = os.path.basename(text)
     if any(name.startswith(prefix) for prefix in _SESSION_NAMES):
         return True
     return "/shared_prefs/" in text
 
 
-def _is_own_file(plugin_id: str, path: Optional[str]) -> bool:
+_MESSAGE_DATABASE = "cache4.db"
+
+
+def is_message_database_path(path: Optional[str], canonical: bool = False) -> bool:
+    if not path:
+        return False
+    text = str(path) if canonical else _canonical(path)
+    if not os.path.basename(text).startswith(_MESSAGE_DATABASE):
+        return False
+    plugins_dir = _storage_paths()[1]
+    return plugins_dir is None or _within(text, os.path.dirname(plugins_dir))
+
+
+def protected_permission(path: Optional[str], canonical: bool = False) -> Optional[str]:
+    if not path:
+        return None
+    if not canonical:
+        path = _canonical(path)
+    if is_session_credential_path(path, True):
+        return "hooks"
+    if is_message_database_path(path, True):
+        return "messages.read"
+    return None
+
+
+def _sqlite_path(text: Optional[str]) -> Optional[str]:
+    if not text or not text.startswith("file:"):
+        return text
+    rest = text[5:].split("#", 1)[0].split("?", 1)[0]
+    if rest.startswith("//"):
+        rest = "/" + rest[2:].partition("/")[2]
+    try:
+        from urllib.parse import unquote
+        return unquote(rest)
+    except Exception:
+        return rest
+
+
+def _is_own_file(plugin_id: str, path: Optional[str], canonical: bool = False) -> bool:
     if not path:
         return False
     try:
         from file_utils import _is_own_path
-        return bool(_is_own_path(plugin_id, path))
+        return bool(_is_own_path(plugin_id, path, canonical))
     except Exception:
         return False
+
+
+def _sqlite_attach_allowed(plugin_id: str, loader, target) -> bool:
+    if target is None:
+        return loader.has_permission(loader.PERM_HOOKS, plugin_id)
+    path = _sqlite_path(_as_text(target))
+    if not path or path == ":memory:" or path.startswith(":memory:"):
+        return True
+    real = _canonical(path)
+    protected = protected_permission(real, True)
+    if protected is not None:
+        return loader.has_permission(protected, plugin_id)
+    if _is_own_file(plugin_id, real, True):
+        return True
+    return loader.has_permission(loader.PERM_FILES, plugin_id)
+
+
+def _guard_sqlite_connection(connection, plugin_id: str, loader) -> None:
+    module = sys.modules.get("sqlite3")
+    attach = getattr(module, "SQLITE_ATTACH", 24)
+    deny = getattr(module, "SQLITE_DENY", 1)
+    allow = getattr(module, "SQLITE_OK", 0)
+
+    def authorizer(action, arg1, arg2, dbname, source):
+        if action != attach:
+            return allow
+        previous = getattr(_local, "busy", False)
+        _local.busy = True
+        try:
+            allowed = _sqlite_attach_allowed(plugin_id, loader, arg1)
+        except Exception:
+            allowed = False
+        finally:
+            _local.busy = previous
+        _record(plugin_id, "sqlite3.connect", "ATTACH " + str(arg1 or ""), allowed)
+        return allow if allowed else deny
+
+    connection.set_authorizer(authorizer)
 
 
 def _hook(event, args, _watched=None, _loader_ref=None):
@@ -428,6 +511,8 @@ def _hook(event, args, _watched=None, _loader_ref=None):
     (``audit_gate._WATCHED.clear()``). Подмена глобали теперь ни на что не
     влияет, а сам набор — frozenset.
     """
+    if event == "object.__getattr__" and (len(args) < 2 or args[1] not in _FRAME_ATTRS):
+        return
     if _watched is None:
         _watched = _WATCHED
     if event not in _watched:
@@ -464,7 +549,7 @@ def _denial(error):
 
 def _network_detail(event, args) -> Optional[str]:
     """Адрес человеческим видом: `host:port`, а не repr сокета."""
-    if event in ("socket.connect", "socket.bind", "socket.sendto"):
+    if event in ("socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg"):
         address = _arg(args, 1)
         if isinstance(address, tuple) and len(address) >= 2:
             return "%s:%s" % (address[0], address[1])
@@ -495,16 +580,63 @@ def _deny_network(plugin_id: str, event: str, what: str, detail: Optional[str]):
 
 
 def _adopt_executed_code(args, plugin_id, loader):
-    path = getattr(_arg(args, 0), "co_filename", None)
-    if not isinstance(path, str) or not path or path.startswith("<"):
+    code = _arg(args, 0)
+    path = getattr(code, "co_filename", None)
+    if not isinstance(path, str) or not path:
         return
-    if _is_runtime_file(path):
+    if not path.startswith("<"):
+        if _is_runtime_file(path):
+            return
+        try:
+            if loader._resolve_owner(path) is not None:
+                return
+            if os.path.isfile(path):
+                loader._register_owner(path, plugin_id)
+                return
+        except Exception:
+            return
+    adopt = getattr(loader, "adopt_code", None)
+    if adopt is None:
         return
     try:
-        if loader._resolve_owner(path) is None and os.path.isfile(path):
-            loader._register_owner(path, plugin_id)
+        owner = _calling_owner(loader)
+        if owner is not None:
+            adopt(code, owner)
     except Exception:
         pass
+
+
+def _calling_owner(loader):
+    own = _hook.__code__.co_filename
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_code.co_filename == own:
+        frame = frame.f_back
+    if frame is None:
+        return None
+    return loader._owner_of_frame(frame)
+
+
+def _is_engine_library(path: Optional[str]) -> bool:
+    if not path or not os.path.isabs(path) or not _is_runtime_file(path):
+        return False
+    plugins_dir = _storage_paths()[1]
+    if plugins_dir is None:
+        return True
+    try:
+        return not _within(os.path.realpath(path), plugins_dir)
+    except Exception:
+        return False
+
+
+def _acting_plugin(loader):
+    if loader is None:
+        return None
+    owner = loader.plugin_frame_owner()
+    if owner is None:
+        thread_owner = getattr(loader, "thread_owner", None)
+        if thread_owner is not None:
+            owner = thread_owner()
+    return owner
 
 
 def _foreign_code_owner(event, args, plugin_id, loader):
@@ -537,7 +669,7 @@ def _check(event, args, loader):
         if name not in _FRAME_ATTRS:
             return
 
-    plugin_id = loader.plugin_frame_owner() if loader is not None else None
+    plugin_id = _acting_plugin(loader)
     if plugin_id is None:
         return  # код SDK или приложения — гейтить нечего
 
@@ -554,6 +686,15 @@ def _check(event, args, loader):
             raise _denial(PermissionError(
                 f"plugin {plugin_id!r} cannot run code labelled as {victim!r}: "
                 f"co_filename of another plugin"))
+
+    if event == "import":
+        library = _as_text(_arg(args, 1))
+        if library is not None and not _is_engine_library(library):
+            allowed = loader.has_permission(loader.PERM_NATIVE, plugin_id)
+            _record(plugin_id, "ctypes.dlopen", library, allowed)
+            loader.require_permission(loader.PERM_NATIVE, "load a native module",
+                                       detail=library, plugin_id=plugin_id)
+            return
 
     if event in _JOURNAL_ONLY:
         detail = _as_text(_arg(args, 0))
@@ -578,7 +719,7 @@ def _check(event, args, loader):
     what = _NATIVE.get(event)
     if what is not None:
         detail = _as_text(_arg(args, 0))
-        if _is_runtime_file(detail):
+        if _is_engine_library(detail):
             return  # рантайм грузит зависимость своего же модуля, а не плагин лезет в FFI
         allowed = loader.has_permission(loader.PERM_NATIVE, plugin_id)
         _record(plugin_id, event, detail, allowed)
@@ -595,16 +736,26 @@ def _check(event, args, loader):
             _deny_network(plugin_id, event, what, detail)
         return
 
+    if event == "sqlite3.connect/handle":
+        connection = _arg(args, 0)
+        if connection is not None:
+            _guard_sqlite_connection(connection, plugin_id, loader)
+        return
+
     if event in _FILES or event in _DATABASE:
         _check_protected_write(event, args, plugin_id, loader)
 
     if event in _DATABASE:
         path = _as_text(_arg(args, 0))
-        if _is_own_file(plugin_id, path) or _is_runtime_file(path):
+        if event == "sqlite3.connect":
+            path = _sqlite_path(path)
+        real = _canonical(path) if path else path
+        if _is_own_file(plugin_id, real, True) or _is_runtime_file(real, True):
             return
-        allowed = loader.has_permission(loader.PERM_FILES, plugin_id)
+        permission = protected_permission(real, True) or loader.PERM_FILES
+        allowed = loader.has_permission(permission, plugin_id)
         _record(plugin_id, event, path, allowed)
-        loader.require_permission(loader.PERM_FILES, _DATABASE[event],
+        loader.require_permission(permission, _DATABASE[event],
                                    detail=path, plugin_id=plugin_id)
         return
 
@@ -614,29 +765,36 @@ def _check(event, args, loader):
         # только первый: плагин переносил свой файл поверх любого файла
         # приложения, не имея разрешения files.
         indexes = index if isinstance(index, tuple) else (index,)
+        outside = None
         for one in indexes:
             path = _as_text(_arg(args, one)) if one is not None else None
             if path is None:
                 continue
-            if event == "open" and getattr(loader._context_state, "open_checked", None) == path:
+            real = _canonical(path)
+            protected = protected_permission(real, True)
+            if protected is None and event == "open" \
+                    and getattr(loader._context_state, "open_checked", None) == path:
                 continue
-            if _is_own_file(plugin_id, path):
+            if _is_own_file(plugin_id, real, True):
                 continue  # свой каталог плагину открыт всегда
-            if _is_runtime_file(path):
+            if _is_runtime_file(real, True):
                 continue  # это загрузка модуля интерпретатором
-            if is_session_credential_path(path):
-                allowed = loader.has_permission(loader.PERM_HOOKS, plugin_id)
+            if protected is not None:
+                allowed = loader.has_permission(protected, plugin_id)
                 _record(plugin_id, event, path, allowed)
-                loader.require_permission(loader.PERM_HOOKS, "read session files",
+                loader.require_permission(protected, "read session files"
+                                           if protected == loader.PERM_HOOKS
+                                           else "read the message database",
                                            detail=path, plugin_id=plugin_id)
-                return
+                continue
+            if outside is None:
+                outside = path
+        if outside is not None:
             allowed = loader.has_permission(loader.PERM_FILES, plugin_id)
-            _record(plugin_id, event, path, allowed)
-            if allowed:
-                return
-            loader.require_permission(loader.PERM_FILES, _file_verb(event),
-                                       detail=path, plugin_id=plugin_id)
-            return
+            _record(plugin_id, event, outside, allowed)
+            if not allowed:
+                loader.require_permission(loader.PERM_FILES, _file_verb(event),
+                                           detail=outside, plugin_id=plugin_id)
         return
 
 
@@ -744,7 +902,7 @@ def _write_targets(event, args):
     for index in _WRITE_TARGETS.get(event, ()):
         path = _as_text(_arg(args, index))
         if path is not None:
-            targets.append(path)
+            targets.append(_sqlite_path(path) if event == "sqlite3.connect" else path)
     for index in _DIR_FD_ARGS.get(event, ()):
         directory = _fd_path(_arg(args, index))
         if directory is not None:
@@ -831,10 +989,12 @@ def install(loader_module) -> bool:
     _capture_extraction()
     try:
         bound_watched = _WATCHED
+        bound_frame_attrs = _FRAME_ATTRS
         bound_hook = _hook
         bound_loader = loader_module
         sys.addaudithook(
             lambda event, args: event in bound_watched
+            and (event != "object.__getattr__" or (len(args) > 1 and args[1] in bound_frame_attrs))
             and bound_hook(event, args, bound_watched, bound_loader))
         _installed = True
     except Exception as e:  # интерпретатор без PEP 578 — работаем на врапперах

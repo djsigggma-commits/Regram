@@ -60,7 +60,6 @@ public final class PlayerColors {
     }
 
     public static PlayerColors fromSeed(int seed, boolean dark) {
-        seed = PlayerColorOverride.apply(seed);
         long key = ((long) seed << 1) | (dark ? 1L : 0L);
         PlayerColors cached = PALETTES.get(key);
         if (cached != null) return cached;
@@ -110,6 +109,10 @@ public final class PlayerColors {
             int sh = Math.max(1, Math.round(h * k));
             Bitmap small = Bitmap.createScaledBitmap(source, sw, sh, true);
             if (small == source) {
+                if (source != bitmap) {
+                    source = null;
+                    return small;
+                }
                 small = source.copy(Bitmap.Config.ARGB_8888, false);
             }
             return small;
@@ -122,8 +125,6 @@ public final class PlayerColors {
     }
 
     public static int seedFromSample(Bitmap small, int fallback) {
-        Integer override = PlayerColorOverride.currentColor();
-        if (override != null) return override;
         if (small == null) {
             return fallback;
         }
@@ -137,6 +138,10 @@ public final class PlayerColors {
             return ranked.isEmpty() ? fallback : ranked.get(0);
         } catch (Throwable e) {
             return fallback;
+        } finally {
+            if (!small.isRecycled()) {
+                small.recycle();
+            }
         }
     }
 
@@ -145,8 +150,6 @@ public final class PlayerColors {
     }
 
     public static int noCoverSeed(Theme.ResourcesProvider resourcesProvider) {
-        Integer override = PlayerColorOverride.currentColor();
-        if (override != null) return override;
         Theme.ThemeInfo theme = Theme.getActiveTheme();
         if (Build.VERSION.SDK_INT >= 31 && theme != null && theme.isMonet()) {
             Integer monet = MonetHelper.getColorOrNull("a1_500");
@@ -158,8 +161,6 @@ public final class PlayerColors {
     }
 
     public static int fallbackSeed(Theme.ResourcesProvider resourcesProvider) {
-        Integer override = PlayerColorOverride.currentColor();
-        if (override != null) return override;
         int color = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
         return Color.alpha(color) == 0 ? 0xff4285f4 : color | 0xff000000;
     }
